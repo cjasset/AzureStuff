@@ -49,8 +49,8 @@ DESCRIPTIONS = {
                  "retirement vs end-of-life split, count below readiness 60, "
                  "fleet readiness score and days to the next retirement."),
     "ov-urgency": ("Overview", "Impacted instances grouped by urgency band."),
-    "ov-gen": ("Overview", "Impacted resources by the actual Hyper-V generation "
-               "read from each managed OS disk."),
+    "ov-gen": ("Overview", "Impacted resources by managed OS-disk Hyper-V generation "
+               "or explicitly labelled configured-image hints, including zero-instance scale sets."),
     "ov-complexity": ("Overview", "Resource and instance counts by populated scored platform-change "
                       "band, with average platform score; not workload complexity or approval."),
     "ov-commercial": ("Overview", "Series in scope for the 1 February 2027 pricing "
@@ -58,7 +58,7 @@ DESCRIPTIONS = {
     "ov-topsizes": ("Overview", "The 25 most-used affected sizes with their "
                     "recommended target and next retirement date."),
     "imp-grid": ("Impacted resources", "Every affected VM and scale set with region, "
-                 "actual generation, recommended target, target region availability, "
+                 "disk generation or labelled configured-image hint, recommended target, target region availability, "
                  "readiness score and named blockers."),
     "regional-price-grid": ("Impacted resources", "Independent inventory of VMs and scale sets "
                             "in seven regions with publicly reported pricing changes; potential exposure "

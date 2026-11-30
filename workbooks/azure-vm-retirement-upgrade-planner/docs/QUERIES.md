@@ -97,10 +97,24 @@ resources
               DiskAdeConfigured = tobool(properties.encryptionSettingsCollection.enabled),
               DiskControllers = tostring(properties.supportedCapabilities.diskControllerTypes)
   ) on OsDiskId
-| extend VmGeneration = case(
-        isnotempty(DiskGen), DiskGen,
-        ImageSku has 'gen2' or ImageSku has '-g2', 'V2',
-        'Unknown')
+
+| extend ImageDefinition=extract('(?i)/images/([^/]+)', 1, ImageId),
+    DiskGeneration=iff(toupper(DiskGen) in ('V1', 'V2'), toupper(DiskGen), '')
+| extend GenerationImageText=tolower(strcat(ImageSku, ' ', ImageDefinition))
+| extend ImageHintsGen2=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen2|gen2|g2)($|[^a-z0-9])',
+    ImageHintsGen1=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen1|gen1|g1)($|[^a-z0-9])'
+| extend VmGeneration=case(isnotempty(DiskGeneration), DiskGeneration,
+    ImageHintsGen2 and not(ImageHintsGen1), 'V2',
+    ImageHintsGen1 and not(ImageHintsGen2), 'V1', 'Unknown'),
+    GenerationVerified=isnotempty(DiskGeneration)
+| extend VmGenerationEvidence=case(GenerationVerified, 'Managed OS disk hyperVGeneration',
+    ImageHintsGen1 and ImageHintsGen2, 'Conflicting configured image hints - disk generation unverified',
+    VmGeneration != 'Unknown' and IsVmss,
+        'Configured scale-set image hint - instance disk generation unverified',
+    VmGeneration != 'Unknown', 'Configured VM image hint - disk generation unverified',
+    'No usable disk generation or explicit configured image hint'),
+    VmGenerationDisplay=iff(not(GenerationVerified) and VmGeneration != 'Unknown',
+        strcat(VmGeneration, ' (image hint)'), VmGeneration)
 | extend Rec = tostring(parse_json('{ ...lifecycle lookup, see note below... }')[VmSize])
 | where isnotempty(Rec)
 | extend P = split(Rec, '|')
@@ -139,7 +153,7 @@ resources
         'Series purchase/renewal cutoff upcoming; coverage not assessed')
 // ---- readiness penalties, evaluated against the REAL fleet attributes ----
 | extend NeedsGen2 = iff(WarnCodes has 'g' and VmGeneration == 'V1', 1, 0)
-| extend GenUnknown = iff(WarnCodes has 'g' and VmGeneration == 'Unknown', 1, 0)
+| extend GenUnknown = iff(WarnCodes has 'g' and not(GenerationVerified) and NeedsGen2 == 0, 1, 0)
 | extend PenGen = iff(NeedsGen2 == 1, 45, iff(GenUnknown == 1, 20, 0))
 | extend PenArch = iff(WarnCodes has 'a', 50, 0)
 | extend PenMem = iff(WarnCodes has 'm', 25, 0)
@@ -284,10 +298,24 @@ resources
               DiskAdeConfigured = tobool(properties.encryptionSettingsCollection.enabled),
               DiskControllers = tostring(properties.supportedCapabilities.diskControllerTypes)
   ) on OsDiskId
-| extend VmGeneration = case(
-        isnotempty(DiskGen), DiskGen,
-        ImageSku has 'gen2' or ImageSku has '-g2', 'V2',
-        'Unknown')
+
+| extend ImageDefinition=extract('(?i)/images/([^/]+)', 1, ImageId),
+    DiskGeneration=iff(toupper(DiskGen) in ('V1', 'V2'), toupper(DiskGen), '')
+| extend GenerationImageText=tolower(strcat(ImageSku, ' ', ImageDefinition))
+| extend ImageHintsGen2=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen2|gen2|g2)($|[^a-z0-9])',
+    ImageHintsGen1=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen1|gen1|g1)($|[^a-z0-9])'
+| extend VmGeneration=case(isnotempty(DiskGeneration), DiskGeneration,
+    ImageHintsGen2 and not(ImageHintsGen1), 'V2',
+    ImageHintsGen1 and not(ImageHintsGen2), 'V1', 'Unknown'),
+    GenerationVerified=isnotempty(DiskGeneration)
+| extend VmGenerationEvidence=case(GenerationVerified, 'Managed OS disk hyperVGeneration',
+    ImageHintsGen1 and ImageHintsGen2, 'Conflicting configured image hints - disk generation unverified',
+    VmGeneration != 'Unknown' and IsVmss,
+        'Configured scale-set image hint - instance disk generation unverified',
+    VmGeneration != 'Unknown', 'Configured VM image hint - disk generation unverified',
+    'No usable disk generation or explicit configured image hint'),
+    VmGenerationDisplay=iff(not(GenerationVerified) and VmGeneration != 'Unknown',
+        strcat(VmGeneration, ' (image hint)'), VmGeneration)
 | extend Rec = tostring(parse_json('{ ...lifecycle lookup, see note below... }')[VmSize])
 | where isnotempty(Rec)
 | extend P = split(Rec, '|')
@@ -326,7 +354,7 @@ resources
         'Series purchase/renewal cutoff upcoming; coverage not assessed')
 // ---- readiness penalties, evaluated against the REAL fleet attributes ----
 | extend NeedsGen2 = iff(WarnCodes has 'g' and VmGeneration == 'V1', 1, 0)
-| extend GenUnknown = iff(WarnCodes has 'g' and VmGeneration == 'Unknown', 1, 0)
+| extend GenUnknown = iff(WarnCodes has 'g' and not(GenerationVerified) and NeedsGen2 == 0, 1, 0)
 | extend PenGen = iff(NeedsGen2 == 1, 45, iff(GenUnknown == 1, 20, 0))
 | extend PenArch = iff(WarnCodes has 'a', 50, 0)
 | extend PenMem = iff(WarnCodes has 'm', 25, 0)
@@ -395,7 +423,7 @@ resources
 
 ### `ov-gen`
 
-Impacted resources by the actual Hyper-V generation read from each managed OS disk.
+Impacted resources by managed OS-disk Hyper-V generation or explicitly labelled configured-image hints, including zero-instance scale sets.
 
 - **Visualization:** piechart
 - **Scope:** `{Subscriptions}`
@@ -435,10 +463,24 @@ resources
               DiskAdeConfigured = tobool(properties.encryptionSettingsCollection.enabled),
               DiskControllers = tostring(properties.supportedCapabilities.diskControllerTypes)
   ) on OsDiskId
-| extend VmGeneration = case(
-        isnotempty(DiskGen), DiskGen,
-        ImageSku has 'gen2' or ImageSku has '-g2', 'V2',
-        'Unknown')
+
+| extend ImageDefinition=extract('(?i)/images/([^/]+)', 1, ImageId),
+    DiskGeneration=iff(toupper(DiskGen) in ('V1', 'V2'), toupper(DiskGen), '')
+| extend GenerationImageText=tolower(strcat(ImageSku, ' ', ImageDefinition))
+| extend ImageHintsGen2=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen2|gen2|g2)($|[^a-z0-9])',
+    ImageHintsGen1=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen1|gen1|g1)($|[^a-z0-9])'
+| extend VmGeneration=case(isnotempty(DiskGeneration), DiskGeneration,
+    ImageHintsGen2 and not(ImageHintsGen1), 'V2',
+    ImageHintsGen1 and not(ImageHintsGen2), 'V1', 'Unknown'),
+    GenerationVerified=isnotempty(DiskGeneration)
+| extend VmGenerationEvidence=case(GenerationVerified, 'Managed OS disk hyperVGeneration',
+    ImageHintsGen1 and ImageHintsGen2, 'Conflicting configured image hints - disk generation unverified',
+    VmGeneration != 'Unknown' and IsVmss,
+        'Configured scale-set image hint - instance disk generation unverified',
+    VmGeneration != 'Unknown', 'Configured VM image hint - disk generation unverified',
+    'No usable disk generation or explicit configured image hint'),
+    VmGenerationDisplay=iff(not(GenerationVerified) and VmGeneration != 'Unknown',
+        strcat(VmGeneration, ' (image hint)'), VmGeneration)
 | extend Rec = tostring(parse_json('{ ...lifecycle lookup, see note below... }')[VmSize])
 | where isnotempty(Rec)
 | extend P = split(Rec, '|')
@@ -477,7 +519,7 @@ resources
         'Series purchase/renewal cutoff upcoming; coverage not assessed')
 // ---- readiness penalties, evaluated against the REAL fleet attributes ----
 | extend NeedsGen2 = iff(WarnCodes has 'g' and VmGeneration == 'V1', 1, 0)
-| extend GenUnknown = iff(WarnCodes has 'g' and VmGeneration == 'Unknown', 1, 0)
+| extend GenUnknown = iff(WarnCodes has 'g' and not(GenerationVerified) and NeedsGen2 == 0, 1, 0)
 | extend PenGen = iff(NeedsGen2 == 1, 45, iff(GenUnknown == 1, 20, 0))
 | extend PenArch = iff(WarnCodes has 'a', 50, 0)
 | extend PenMem = iff(WarnCodes has 'm', 25, 0)
@@ -540,7 +582,7 @@ resources
         iff(WarnCodes has 'v', 'No target at current vCPU count, ', '')))
 | extend SizeConsiderations = iff(isempty(SizeConsiderations), 'Straight resize', SizeConsiderations)
 | where Lifecycle != 'OPTIONAL'
-| summarize Resources = count(), Instances = sum(Instances) by VmGeneration
+| summarize Resources = count(), Instances = sum(Instances) by VmGeneration=VmGenerationDisplay
 | order by Instances desc
 ```
 
@@ -586,10 +628,24 @@ resources
               DiskAdeConfigured = tobool(properties.encryptionSettingsCollection.enabled),
               DiskControllers = tostring(properties.supportedCapabilities.diskControllerTypes)
   ) on OsDiskId
-| extend VmGeneration = case(
-        isnotempty(DiskGen), DiskGen,
-        ImageSku has 'gen2' or ImageSku has '-g2', 'V2',
-        'Unknown')
+
+| extend ImageDefinition=extract('(?i)/images/([^/]+)', 1, ImageId),
+    DiskGeneration=iff(toupper(DiskGen) in ('V1', 'V2'), toupper(DiskGen), '')
+| extend GenerationImageText=tolower(strcat(ImageSku, ' ', ImageDefinition))
+| extend ImageHintsGen2=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen2|gen2|g2)($|[^a-z0-9])',
+    ImageHintsGen1=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen1|gen1|g1)($|[^a-z0-9])'
+| extend VmGeneration=case(isnotempty(DiskGeneration), DiskGeneration,
+    ImageHintsGen2 and not(ImageHintsGen1), 'V2',
+    ImageHintsGen1 and not(ImageHintsGen2), 'V1', 'Unknown'),
+    GenerationVerified=isnotempty(DiskGeneration)
+| extend VmGenerationEvidence=case(GenerationVerified, 'Managed OS disk hyperVGeneration',
+    ImageHintsGen1 and ImageHintsGen2, 'Conflicting configured image hints - disk generation unverified',
+    VmGeneration != 'Unknown' and IsVmss,
+        'Configured scale-set image hint - instance disk generation unverified',
+    VmGeneration != 'Unknown', 'Configured VM image hint - disk generation unverified',
+    'No usable disk generation or explicit configured image hint'),
+    VmGenerationDisplay=iff(not(GenerationVerified) and VmGeneration != 'Unknown',
+        strcat(VmGeneration, ' (image hint)'), VmGeneration)
 | extend Rec = tostring(parse_json('{ ...lifecycle lookup, see note below... }')[VmSize])
 | where isnotempty(Rec)
 | extend P = split(Rec, '|')
@@ -628,7 +684,7 @@ resources
         'Series purchase/renewal cutoff upcoming; coverage not assessed')
 // ---- readiness penalties, evaluated against the REAL fleet attributes ----
 | extend NeedsGen2 = iff(WarnCodes has 'g' and VmGeneration == 'V1', 1, 0)
-| extend GenUnknown = iff(WarnCodes has 'g' and VmGeneration == 'Unknown', 1, 0)
+| extend GenUnknown = iff(WarnCodes has 'g' and not(GenerationVerified) and NeedsGen2 == 0, 1, 0)
 | extend PenGen = iff(NeedsGen2 == 1, 45, iff(GenUnknown == 1, 20, 0))
 | extend PenArch = iff(WarnCodes has 'a', 50, 0)
 | extend PenMem = iff(WarnCodes has 'm', 25, 0)
@@ -737,10 +793,24 @@ resources
               DiskAdeConfigured = tobool(properties.encryptionSettingsCollection.enabled),
               DiskControllers = tostring(properties.supportedCapabilities.diskControllerTypes)
   ) on OsDiskId
-| extend VmGeneration = case(
-        isnotempty(DiskGen), DiskGen,
-        ImageSku has 'gen2' or ImageSku has '-g2', 'V2',
-        'Unknown')
+
+| extend ImageDefinition=extract('(?i)/images/([^/]+)', 1, ImageId),
+    DiskGeneration=iff(toupper(DiskGen) in ('V1', 'V2'), toupper(DiskGen), '')
+| extend GenerationImageText=tolower(strcat(ImageSku, ' ', ImageDefinition))
+| extend ImageHintsGen2=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen2|gen2|g2)($|[^a-z0-9])',
+    ImageHintsGen1=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen1|gen1|g1)($|[^a-z0-9])'
+| extend VmGeneration=case(isnotempty(DiskGeneration), DiskGeneration,
+    ImageHintsGen2 and not(ImageHintsGen1), 'V2',
+    ImageHintsGen1 and not(ImageHintsGen2), 'V1', 'Unknown'),
+    GenerationVerified=isnotempty(DiskGeneration)
+| extend VmGenerationEvidence=case(GenerationVerified, 'Managed OS disk hyperVGeneration',
+    ImageHintsGen1 and ImageHintsGen2, 'Conflicting configured image hints - disk generation unverified',
+    VmGeneration != 'Unknown' and IsVmss,
+        'Configured scale-set image hint - instance disk generation unverified',
+    VmGeneration != 'Unknown', 'Configured VM image hint - disk generation unverified',
+    'No usable disk generation or explicit configured image hint'),
+    VmGenerationDisplay=iff(not(GenerationVerified) and VmGeneration != 'Unknown',
+        strcat(VmGeneration, ' (image hint)'), VmGeneration)
 | extend Rec = tostring(parse_json('{ ...lifecycle lookup, see note below... }')[VmSize])
 | where isnotempty(Rec)
 | extend P = split(Rec, '|')
@@ -779,7 +849,7 @@ resources
         'Series purchase/renewal cutoff upcoming; coverage not assessed')
 // ---- readiness penalties, evaluated against the REAL fleet attributes ----
 | extend NeedsGen2 = iff(WarnCodes has 'g' and VmGeneration == 'V1', 1, 0)
-| extend GenUnknown = iff(WarnCodes has 'g' and VmGeneration == 'Unknown', 1, 0)
+| extend GenUnknown = iff(WarnCodes has 'g' and not(GenerationVerified) and NeedsGen2 == 0, 1, 0)
 | extend PenGen = iff(NeedsGen2 == 1, 45, iff(GenUnknown == 1, 20, 0))
 | extend PenArch = iff(WarnCodes has 'a', 50, 0)
 | extend PenMem = iff(WarnCodes has 'm', 25, 0)
@@ -889,10 +959,24 @@ resources
               DiskAdeConfigured = tobool(properties.encryptionSettingsCollection.enabled),
               DiskControllers = tostring(properties.supportedCapabilities.diskControllerTypes)
   ) on OsDiskId
-| extend VmGeneration = case(
-        isnotempty(DiskGen), DiskGen,
-        ImageSku has 'gen2' or ImageSku has '-g2', 'V2',
-        'Unknown')
+
+| extend ImageDefinition=extract('(?i)/images/([^/]+)', 1, ImageId),
+    DiskGeneration=iff(toupper(DiskGen) in ('V1', 'V2'), toupper(DiskGen), '')
+| extend GenerationImageText=tolower(strcat(ImageSku, ' ', ImageDefinition))
+| extend ImageHintsGen2=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen2|gen2|g2)($|[^a-z0-9])',
+    ImageHintsGen1=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen1|gen1|g1)($|[^a-z0-9])'
+| extend VmGeneration=case(isnotempty(DiskGeneration), DiskGeneration,
+    ImageHintsGen2 and not(ImageHintsGen1), 'V2',
+    ImageHintsGen1 and not(ImageHintsGen2), 'V1', 'Unknown'),
+    GenerationVerified=isnotempty(DiskGeneration)
+| extend VmGenerationEvidence=case(GenerationVerified, 'Managed OS disk hyperVGeneration',
+    ImageHintsGen1 and ImageHintsGen2, 'Conflicting configured image hints - disk generation unverified',
+    VmGeneration != 'Unknown' and IsVmss,
+        'Configured scale-set image hint - instance disk generation unverified',
+    VmGeneration != 'Unknown', 'Configured VM image hint - disk generation unverified',
+    'No usable disk generation or explicit configured image hint'),
+    VmGenerationDisplay=iff(not(GenerationVerified) and VmGeneration != 'Unknown',
+        strcat(VmGeneration, ' (image hint)'), VmGeneration)
 | extend Rec = tostring(parse_json('{ ...lifecycle lookup, see note below... }')[VmSize])
 | where isnotempty(Rec)
 | extend P = split(Rec, '|')
@@ -931,7 +1015,7 @@ resources
         'Series purchase/renewal cutoff upcoming; coverage not assessed')
 // ---- readiness penalties, evaluated against the REAL fleet attributes ----
 | extend NeedsGen2 = iff(WarnCodes has 'g' and VmGeneration == 'V1', 1, 0)
-| extend GenUnknown = iff(WarnCodes has 'g' and VmGeneration == 'Unknown', 1, 0)
+| extend GenUnknown = iff(WarnCodes has 'g' and not(GenerationVerified) and NeedsGen2 == 0, 1, 0)
 | extend PenGen = iff(NeedsGen2 == 1, 45, iff(GenUnknown == 1, 20, 0))
 | extend PenArch = iff(WarnCodes has 'a', 50, 0)
 | extend PenMem = iff(WarnCodes has 'm', 25, 0)
@@ -1005,7 +1089,7 @@ resources
 
 ### `imp-grid`
 
-Every affected VM and scale set with region, actual generation, recommended target, target region availability, readiness score and named blockers.
+Every affected VM and scale set with region, disk generation or labelled configured-image hint, recommended target, target region availability, readiness score and named blockers.
 
 - **Visualization:** table
 - **Scope:** `{Subscriptions}`
@@ -1045,10 +1129,24 @@ resources
               DiskAdeConfigured = tobool(properties.encryptionSettingsCollection.enabled),
               DiskControllers = tostring(properties.supportedCapabilities.diskControllerTypes)
   ) on OsDiskId
-| extend VmGeneration = case(
-        isnotempty(DiskGen), DiskGen,
-        ImageSku has 'gen2' or ImageSku has '-g2', 'V2',
-        'Unknown')
+
+| extend ImageDefinition=extract('(?i)/images/([^/]+)', 1, ImageId),
+    DiskGeneration=iff(toupper(DiskGen) in ('V1', 'V2'), toupper(DiskGen), '')
+| extend GenerationImageText=tolower(strcat(ImageSku, ' ', ImageDefinition))
+| extend ImageHintsGen2=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen2|gen2|g2)($|[^a-z0-9])',
+    ImageHintsGen1=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen1|gen1|g1)($|[^a-z0-9])'
+| extend VmGeneration=case(isnotempty(DiskGeneration), DiskGeneration,
+    ImageHintsGen2 and not(ImageHintsGen1), 'V2',
+    ImageHintsGen1 and not(ImageHintsGen2), 'V1', 'Unknown'),
+    GenerationVerified=isnotempty(DiskGeneration)
+| extend VmGenerationEvidence=case(GenerationVerified, 'Managed OS disk hyperVGeneration',
+    ImageHintsGen1 and ImageHintsGen2, 'Conflicting configured image hints - disk generation unverified',
+    VmGeneration != 'Unknown' and IsVmss,
+        'Configured scale-set image hint - instance disk generation unverified',
+    VmGeneration != 'Unknown', 'Configured VM image hint - disk generation unverified',
+    'No usable disk generation or explicit configured image hint'),
+    VmGenerationDisplay=iff(not(GenerationVerified) and VmGeneration != 'Unknown',
+        strcat(VmGeneration, ' (image hint)'), VmGeneration)
 | extend Rec = tostring(parse_json('{ ...lifecycle lookup, see note below... }')[VmSize])
 | where isnotempty(Rec)
 | extend P = split(Rec, '|')
@@ -1087,7 +1185,7 @@ resources
         'Series purchase/renewal cutoff upcoming; coverage not assessed')
 // ---- readiness penalties, evaluated against the REAL fleet attributes ----
 | extend NeedsGen2 = iff(WarnCodes has 'g' and VmGeneration == 'V1', 1, 0)
-| extend GenUnknown = iff(WarnCodes has 'g' and VmGeneration == 'Unknown', 1, 0)
+| extend GenUnknown = iff(WarnCodes has 'g' and not(GenerationVerified) and NeedsGen2 == 0, 1, 0)
 | extend PenGen = iff(NeedsGen2 == 1, 45, iff(GenUnknown == 1, 20, 0))
 | extend PenArch = iff(WarnCodes has 'a', 50, 0)
 | extend PenMem = iff(WarnCodes has 'm', 25, 0)
@@ -1151,9 +1249,10 @@ resources
 | extend SizeConsiderations = iff(isempty(SizeConsiderations), 'Straight resize', SizeConsiderations)
 | where Lifecycle != 'OPTIONAL'
 | where '{LifecycleFilter}' has Lifecycle
-| project Name, ResourceGroup, Region, VmSize, Instances, VmGeneration,
+| project Name, ResourceGroup, Region, VmSize, Instances, VmGenerationDisplay,
           RecommendedTarget, TargetInRegion, RetiresOn, ReadinessScore,
-          Blockers, MigrationApproval, ResourceId, Lifecycle, OfficialLifecycleStage
+          Blockers, MigrationApproval, ResourceId, Lifecycle, OfficialLifecycleStage,
+          VmGeneration, VmGenerationEvidence, GenerationVerified
 | order by ReadinessScore asc, RetiresOn asc
 ```
 
@@ -1523,10 +1622,24 @@ resources
               DiskAdeConfigured = tobool(properties.encryptionSettingsCollection.enabled),
               DiskControllers = tostring(properties.supportedCapabilities.diskControllerTypes)
   ) on OsDiskId
-| extend VmGeneration = case(
-        isnotempty(DiskGen), DiskGen,
-        ImageSku has 'gen2' or ImageSku has '-g2', 'V2',
-        'Unknown')
+
+| extend ImageDefinition=extract('(?i)/images/([^/]+)', 1, ImageId),
+    DiskGeneration=iff(toupper(DiskGen) in ('V1', 'V2'), toupper(DiskGen), '')
+| extend GenerationImageText=tolower(strcat(ImageSku, ' ', ImageDefinition))
+| extend ImageHintsGen2=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen2|gen2|g2)($|[^a-z0-9])',
+    ImageHintsGen1=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen1|gen1|g1)($|[^a-z0-9])'
+| extend VmGeneration=case(isnotempty(DiskGeneration), DiskGeneration,
+    ImageHintsGen2 and not(ImageHintsGen1), 'V2',
+    ImageHintsGen1 and not(ImageHintsGen2), 'V1', 'Unknown'),
+    GenerationVerified=isnotempty(DiskGeneration)
+| extend VmGenerationEvidence=case(GenerationVerified, 'Managed OS disk hyperVGeneration',
+    ImageHintsGen1 and ImageHintsGen2, 'Conflicting configured image hints - disk generation unverified',
+    VmGeneration != 'Unknown' and IsVmss,
+        'Configured scale-set image hint - instance disk generation unverified',
+    VmGeneration != 'Unknown', 'Configured VM image hint - disk generation unverified',
+    'No usable disk generation or explicit configured image hint'),
+    VmGenerationDisplay=iff(not(GenerationVerified) and VmGeneration != 'Unknown',
+        strcat(VmGeneration, ' (image hint)'), VmGeneration)
 | extend Rec = tostring(parse_json('{ ...lifecycle lookup, see note below... }')[VmSize])
 | where isnotempty(Rec)
 | extend P = split(Rec, '|')
@@ -1565,7 +1678,7 @@ resources
         'Series purchase/renewal cutoff upcoming; coverage not assessed')
 // ---- readiness penalties, evaluated against the REAL fleet attributes ----
 | extend NeedsGen2 = iff(WarnCodes has 'g' and VmGeneration == 'V1', 1, 0)
-| extend GenUnknown = iff(WarnCodes has 'g' and VmGeneration == 'Unknown', 1, 0)
+| extend GenUnknown = iff(WarnCodes has 'g' and not(GenerationVerified) and NeedsGen2 == 0, 1, 0)
 | extend PenGen = iff(NeedsGen2 == 1, 45, iff(GenUnknown == 1, 20, 0))
 | extend PenArch = iff(WarnCodes has 'a', 50, 0)
 | extend PenMem = iff(WarnCodes has 'm', 25, 0)
@@ -1716,10 +1829,24 @@ resources
               DiskAdeConfigured = tobool(properties.encryptionSettingsCollection.enabled),
               DiskControllers = tostring(properties.supportedCapabilities.diskControllerTypes)
   ) on OsDiskId
-| extend VmGeneration = case(
-        isnotempty(DiskGen), DiskGen,
-        ImageSku has 'gen2' or ImageSku has '-g2', 'V2',
-        'Unknown')
+
+| extend ImageDefinition=extract('(?i)/images/([^/]+)', 1, ImageId),
+    DiskGeneration=iff(toupper(DiskGen) in ('V1', 'V2'), toupper(DiskGen), '')
+| extend GenerationImageText=tolower(strcat(ImageSku, ' ', ImageDefinition))
+| extend ImageHintsGen2=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen2|gen2|g2)($|[^a-z0-9])',
+    ImageHintsGen1=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen1|gen1|g1)($|[^a-z0-9])'
+| extend VmGeneration=case(isnotempty(DiskGeneration), DiskGeneration,
+    ImageHintsGen2 and not(ImageHintsGen1), 'V2',
+    ImageHintsGen1 and not(ImageHintsGen2), 'V1', 'Unknown'),
+    GenerationVerified=isnotempty(DiskGeneration)
+| extend VmGenerationEvidence=case(GenerationVerified, 'Managed OS disk hyperVGeneration',
+    ImageHintsGen1 and ImageHintsGen2, 'Conflicting configured image hints - disk generation unverified',
+    VmGeneration != 'Unknown' and IsVmss,
+        'Configured scale-set image hint - instance disk generation unverified',
+    VmGeneration != 'Unknown', 'Configured VM image hint - disk generation unverified',
+    'No usable disk generation or explicit configured image hint'),
+    VmGenerationDisplay=iff(not(GenerationVerified) and VmGeneration != 'Unknown',
+        strcat(VmGeneration, ' (image hint)'), VmGeneration)
 | extend Rec = tostring(parse_json('{ ...lifecycle lookup, see note below... }')[VmSize])
 | where isnotempty(Rec)
 | extend P = split(Rec, '|')
@@ -1759,7 +1886,7 @@ resources
         'Series purchase/renewal cutoff upcoming; coverage not assessed')
 // ---- readiness penalties, evaluated against the REAL fleet attributes ----
 | extend NeedsGen2 = iff(WarnCodes has 'g' and VmGeneration == 'V1', 1, 0)
-| extend GenUnknown = iff(WarnCodes has 'g' and VmGeneration == 'Unknown', 1, 0)
+| extend GenUnknown = iff(WarnCodes has 'g' and not(GenerationVerified) and NeedsGen2 == 0, 1, 0)
 | extend PenGen = iff(NeedsGen2 == 1, 45, iff(GenUnknown == 1, 20, 0))
 | extend PenArch = iff(WarnCodes has 'a', 50, 0)
 | extend PenMem = iff(WarnCodes has 'm', 25, 0)
@@ -1868,6 +1995,7 @@ resources
                 '; Current OS disk does not advertise NVMe - validate image/disk/boot-driver compatibility', '')))
 | extend Validation = strcat('Catalogue region: ', TargetInRegion, '. ', OsEvidence, '. ',
         EncryptionEvidence, '. ', ImageProvenance,
+        '. Generation evidence: ', VmGenerationEvidence,
         '. ', NvmeOsHint, '. ', ManaOsHint,
         '. Unverified: MANA/traffic, target policy/capacity, storage IOPS/NIC limits, application/rollback. ',
         'Use Plan > Capacity & quota with the matching target scenario; the default V5-first result is not a V6/V7-path quota approval.',
@@ -1878,7 +2006,8 @@ resources
          NvmeRequired = iff(isempty(RecommendedTarget), tobool(''), PenNvme > 0)
 | extend TargetSelection = iff(isempty(RecommendedTarget), 'Not met', 'Met'),
          GenerationSupport = case(isempty(RecommendedTarget) or VmGeneration == 'Unknown', 'Unknown',
-             NeedsGen2 == 1, 'Not met', 'Met'),
+             NeedsGen2 == 1, 'Not met',
+             WarnCodes has 'g' and not(GenerationVerified), 'Unknown', 'Met'),
          ConversionOS = case(isempty(RecommendedTarget), 'Unknown',
              isempty(OsType) and WarnCodes has 'g' and VmGeneration != 'V2', 'Unknown',
              not(WarnCodes has 'g') or VmGeneration == 'V2' or OsType !~ 'Windows', 'Not applicable',
@@ -1919,7 +2048,8 @@ resources
           DiskLimits, NicLimits, Quota, Policy, AllocationCapacity, Backup, AsrConversion,
           ApplicationValidation, Rollback,
           Prerequisites, Validation, ResourceId,
-          VmGeneration, ConversionRequired, NvmeRequired, ImageProvenance, OsEvidence, EncryptionEvidence,
+          VmGeneration, VmGenerationDisplay, VmGenerationEvidence, GenerationVerified,
+          ConversionRequired, NvmeRequired, ImageProvenance, OsEvidence, EncryptionEvidence,
           OsHintSource, NvmeOsHint, ManaOsHint, NvmeDriverValidation, ManaDriverValidation,
           NvmeOsReference, ManaOsReference, OsReferenceChecked
 | order by Resource asc
@@ -1967,10 +2097,24 @@ resources
               DiskAdeConfigured = tobool(properties.encryptionSettingsCollection.enabled),
               DiskControllers = tostring(properties.supportedCapabilities.diskControllerTypes)
   ) on OsDiskId
-| extend VmGeneration = case(
-        isnotempty(DiskGen), DiskGen,
-        ImageSku has 'gen2' or ImageSku has '-g2', 'V2',
-        'Unknown')
+
+| extend ImageDefinition=extract('(?i)/images/([^/]+)', 1, ImageId),
+    DiskGeneration=iff(toupper(DiskGen) in ('V1', 'V2'), toupper(DiskGen), '')
+| extend GenerationImageText=tolower(strcat(ImageSku, ' ', ImageDefinition))
+| extend ImageHintsGen2=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen2|gen2|g2)($|[^a-z0-9])',
+    ImageHintsGen1=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen1|gen1|g1)($|[^a-z0-9])'
+| extend VmGeneration=case(isnotempty(DiskGeneration), DiskGeneration,
+    ImageHintsGen2 and not(ImageHintsGen1), 'V2',
+    ImageHintsGen1 and not(ImageHintsGen2), 'V1', 'Unknown'),
+    GenerationVerified=isnotempty(DiskGeneration)
+| extend VmGenerationEvidence=case(GenerationVerified, 'Managed OS disk hyperVGeneration',
+    ImageHintsGen1 and ImageHintsGen2, 'Conflicting configured image hints - disk generation unverified',
+    VmGeneration != 'Unknown' and IsVmss,
+        'Configured scale-set image hint - instance disk generation unverified',
+    VmGeneration != 'Unknown', 'Configured VM image hint - disk generation unverified',
+    'No usable disk generation or explicit configured image hint'),
+    VmGenerationDisplay=iff(not(GenerationVerified) and VmGeneration != 'Unknown',
+        strcat(VmGeneration, ' (image hint)'), VmGeneration)
 | extend Rec = tostring(parse_json('{ ...lifecycle lookup, see note below... }')[VmSize])
 | where isnotempty(Rec)
 | extend P = split(Rec, '|')
@@ -2010,7 +2154,7 @@ resources
         'Series purchase/renewal cutoff upcoming; coverage not assessed')
 // ---- readiness penalties, evaluated against the REAL fleet attributes ----
 | extend NeedsGen2 = iff(WarnCodes has 'g' and VmGeneration == 'V1', 1, 0)
-| extend GenUnknown = iff(WarnCodes has 'g' and VmGeneration == 'Unknown', 1, 0)
+| extend GenUnknown = iff(WarnCodes has 'g' and not(GenerationVerified) and NeedsGen2 == 0, 1, 0)
 | extend PenGen = iff(NeedsGen2 == 1, 45, iff(GenUnknown == 1, 20, 0))
 | extend PenArch = iff(WarnCodes has 'a', 50, 0)
 | extend PenMem = iff(WarnCodes has 'm', 25, 0)
@@ -2119,6 +2263,7 @@ resources
                 '; Current OS disk does not advertise NVMe - validate image/disk/boot-driver compatibility', '')))
 | extend Validation = strcat('Catalogue region: ', TargetInRegion, '. ', OsEvidence, '. ',
         EncryptionEvidence, '. ', ImageProvenance,
+        '. Generation evidence: ', VmGenerationEvidence,
         '. ', NvmeOsHint, '. ', ManaOsHint,
         '. Unverified: MANA/traffic, target policy/capacity, storage IOPS/NIC limits, application/rollback. ',
         'Use Plan > Capacity & quota with the matching target scenario; the default V5-first result is not a V6/V7-path quota approval.',
@@ -2129,7 +2274,8 @@ resources
          NvmeRequired = iff(isempty(RecommendedTarget), tobool(''), PenNvme > 0)
 | extend TargetSelection = iff(isempty(RecommendedTarget), 'Not met', 'Met'),
          GenerationSupport = case(isempty(RecommendedTarget) or VmGeneration == 'Unknown', 'Unknown',
-             NeedsGen2 == 1, 'Not met', 'Met'),
+             NeedsGen2 == 1, 'Not met',
+             WarnCodes has 'g' and not(GenerationVerified), 'Unknown', 'Met'),
          ConversionOS = case(isempty(RecommendedTarget), 'Unknown',
              isempty(OsType) and WarnCodes has 'g' and VmGeneration != 'V2', 'Unknown',
              not(WarnCodes has 'g') or VmGeneration == 'V2' or OsType !~ 'Windows', 'Not applicable',
@@ -2170,7 +2316,8 @@ resources
           DiskLimits, NicLimits, Quota, Policy, AllocationCapacity, Backup, AsrConversion,
           ApplicationValidation, Rollback,
           Prerequisites, Validation, ResourceId,
-          VmGeneration, ConversionRequired, NvmeRequired, ImageProvenance, OsEvidence, EncryptionEvidence,
+          VmGeneration, VmGenerationDisplay, VmGenerationEvidence, GenerationVerified,
+          ConversionRequired, NvmeRequired, ImageProvenance, OsEvidence, EncryptionEvidence,
           OsHintSource, NvmeOsHint, ManaOsHint, NvmeDriverValidation, ManaDriverValidation,
           NvmeOsReference, ManaOsReference, OsReferenceChecked
 | order by Resource asc
@@ -2218,10 +2365,24 @@ resources
               DiskAdeConfigured = tobool(properties.encryptionSettingsCollection.enabled),
               DiskControllers = tostring(properties.supportedCapabilities.diskControllerTypes)
   ) on OsDiskId
-| extend VmGeneration = case(
-        isnotempty(DiskGen), DiskGen,
-        ImageSku has 'gen2' or ImageSku has '-g2', 'V2',
-        'Unknown')
+
+| extend ImageDefinition=extract('(?i)/images/([^/]+)', 1, ImageId),
+    DiskGeneration=iff(toupper(DiskGen) in ('V1', 'V2'), toupper(DiskGen), '')
+| extend GenerationImageText=tolower(strcat(ImageSku, ' ', ImageDefinition))
+| extend ImageHintsGen2=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen2|gen2|g2)($|[^a-z0-9])',
+    ImageHintsGen1=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen1|gen1|g1)($|[^a-z0-9])'
+| extend VmGeneration=case(isnotempty(DiskGeneration), DiskGeneration,
+    ImageHintsGen2 and not(ImageHintsGen1), 'V2',
+    ImageHintsGen1 and not(ImageHintsGen2), 'V1', 'Unknown'),
+    GenerationVerified=isnotempty(DiskGeneration)
+| extend VmGenerationEvidence=case(GenerationVerified, 'Managed OS disk hyperVGeneration',
+    ImageHintsGen1 and ImageHintsGen2, 'Conflicting configured image hints - disk generation unverified',
+    VmGeneration != 'Unknown' and IsVmss,
+        'Configured scale-set image hint - instance disk generation unverified',
+    VmGeneration != 'Unknown', 'Configured VM image hint - disk generation unverified',
+    'No usable disk generation or explicit configured image hint'),
+    VmGenerationDisplay=iff(not(GenerationVerified) and VmGeneration != 'Unknown',
+        strcat(VmGeneration, ' (image hint)'), VmGeneration)
 | extend Rec = tostring(parse_json('{ ...lifecycle lookup, see note below... }')[VmSize])
 | where isnotempty(Rec)
 | extend P = split(Rec, '|')
@@ -2261,7 +2422,7 @@ resources
         'Series purchase/renewal cutoff upcoming; coverage not assessed')
 // ---- readiness penalties, evaluated against the REAL fleet attributes ----
 | extend NeedsGen2 = iff(WarnCodes has 'g' and VmGeneration == 'V1', 1, 0)
-| extend GenUnknown = iff(WarnCodes has 'g' and VmGeneration == 'Unknown', 1, 0)
+| extend GenUnknown = iff(WarnCodes has 'g' and not(GenerationVerified) and NeedsGen2 == 0, 1, 0)
 | extend PenGen = iff(NeedsGen2 == 1, 45, iff(GenUnknown == 1, 20, 0))
 | extend PenArch = iff(WarnCodes has 'a', 50, 0)
 | extend PenMem = iff(WarnCodes has 'm', 25, 0)
@@ -2477,10 +2638,24 @@ resources
               DiskAdeConfigured = tobool(properties.encryptionSettingsCollection.enabled),
               DiskControllers = tostring(properties.supportedCapabilities.diskControllerTypes)
   ) on OsDiskId
-| extend VmGeneration = case(
-        isnotempty(DiskGen), DiskGen,
-        ImageSku has 'gen2' or ImageSku has '-g2', 'V2',
-        'Unknown')
+
+| extend ImageDefinition=extract('(?i)/images/([^/]+)', 1, ImageId),
+    DiskGeneration=iff(toupper(DiskGen) in ('V1', 'V2'), toupper(DiskGen), '')
+| extend GenerationImageText=tolower(strcat(ImageSku, ' ', ImageDefinition))
+| extend ImageHintsGen2=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen2|gen2|g2)($|[^a-z0-9])',
+    ImageHintsGen1=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen1|gen1|g1)($|[^a-z0-9])'
+| extend VmGeneration=case(isnotempty(DiskGeneration), DiskGeneration,
+    ImageHintsGen2 and not(ImageHintsGen1), 'V2',
+    ImageHintsGen1 and not(ImageHintsGen2), 'V1', 'Unknown'),
+    GenerationVerified=isnotempty(DiskGeneration)
+| extend VmGenerationEvidence=case(GenerationVerified, 'Managed OS disk hyperVGeneration',
+    ImageHintsGen1 and ImageHintsGen2, 'Conflicting configured image hints - disk generation unverified',
+    VmGeneration != 'Unknown' and IsVmss,
+        'Configured scale-set image hint - instance disk generation unverified',
+    VmGeneration != 'Unknown', 'Configured VM image hint - disk generation unverified',
+    'No usable disk generation or explicit configured image hint'),
+    VmGenerationDisplay=iff(not(GenerationVerified) and VmGeneration != 'Unknown',
+        strcat(VmGeneration, ' (image hint)'), VmGeneration)
 | extend Rec = tostring(parse_json('{ ...lifecycle lookup, see note below... }')[VmSize])
 | where isnotempty(Rec)
 | extend P = split(Rec, '|')
@@ -2519,7 +2694,7 @@ resources
         'Series purchase/renewal cutoff upcoming; coverage not assessed')
 // ---- readiness penalties, evaluated against the REAL fleet attributes ----
 | extend NeedsGen2 = iff(WarnCodes has 'g' and VmGeneration == 'V1', 1, 0)
-| extend GenUnknown = iff(WarnCodes has 'g' and VmGeneration == 'Unknown', 1, 0)
+| extend GenUnknown = iff(WarnCodes has 'g' and not(GenerationVerified) and NeedsGen2 == 0, 1, 0)
 | extend PenGen = iff(NeedsGen2 == 1, 45, iff(GenUnknown == 1, 20, 0))
 | extend PenArch = iff(WarnCodes has 'a', 50, 0)
 | extend PenMem = iff(WarnCodes has 'm', 25, 0)
@@ -2646,10 +2821,24 @@ resources
               DiskAdeConfigured = tobool(properties.encryptionSettingsCollection.enabled),
               DiskControllers = tostring(properties.supportedCapabilities.diskControllerTypes)
   ) on OsDiskId
-| extend VmGeneration = case(
-        isnotempty(DiskGen), DiskGen,
-        ImageSku has 'gen2' or ImageSku has '-g2', 'V2',
-        'Unknown')
+
+| extend ImageDefinition=extract('(?i)/images/([^/]+)', 1, ImageId),
+    DiskGeneration=iff(toupper(DiskGen) in ('V1', 'V2'), toupper(DiskGen), '')
+| extend GenerationImageText=tolower(strcat(ImageSku, ' ', ImageDefinition))
+| extend ImageHintsGen2=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen2|gen2|g2)($|[^a-z0-9])',
+    ImageHintsGen1=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen1|gen1|g1)($|[^a-z0-9])'
+| extend VmGeneration=case(isnotempty(DiskGeneration), DiskGeneration,
+    ImageHintsGen2 and not(ImageHintsGen1), 'V2',
+    ImageHintsGen1 and not(ImageHintsGen2), 'V1', 'Unknown'),
+    GenerationVerified=isnotempty(DiskGeneration)
+| extend VmGenerationEvidence=case(GenerationVerified, 'Managed OS disk hyperVGeneration',
+    ImageHintsGen1 and ImageHintsGen2, 'Conflicting configured image hints - disk generation unverified',
+    VmGeneration != 'Unknown' and IsVmss,
+        'Configured scale-set image hint - instance disk generation unverified',
+    VmGeneration != 'Unknown', 'Configured VM image hint - disk generation unverified',
+    'No usable disk generation or explicit configured image hint'),
+    VmGenerationDisplay=iff(not(GenerationVerified) and VmGeneration != 'Unknown',
+        strcat(VmGeneration, ' (image hint)'), VmGeneration)
 | extend Rec = tostring(parse_json('{ ...lifecycle lookup, see note below... }')[VmSize])
 | where isnotempty(Rec)
 | extend P = split(Rec, '|')
@@ -2689,7 +2878,7 @@ resources
         'Series purchase/renewal cutoff upcoming; coverage not assessed')
 // ---- readiness penalties, evaluated against the REAL fleet attributes ----
 | extend NeedsGen2 = iff(WarnCodes has 'g' and VmGeneration == 'V1', 1, 0)
-| extend GenUnknown = iff(WarnCodes has 'g' and VmGeneration == 'Unknown', 1, 0)
+| extend GenUnknown = iff(WarnCodes has 'g' and not(GenerationVerified) and NeedsGen2 == 0, 1, 0)
 | extend PenGen = iff(NeedsGen2 == 1, 45, iff(GenUnknown == 1, 20, 0))
 | extend PenArch = iff(WarnCodes has 'a', 50, 0)
 | extend PenMem = iff(WarnCodes has 'm', 25, 0)
@@ -3064,10 +3253,24 @@ resources
               DiskAdeConfigured = tobool(properties.encryptionSettingsCollection.enabled),
               DiskControllers = tostring(properties.supportedCapabilities.diskControllerTypes)
   ) on OsDiskId
-| extend VmGeneration = case(
-        isnotempty(DiskGen), DiskGen,
-        ImageSku has 'gen2' or ImageSku has '-g2', 'V2',
-        'Unknown')
+
+| extend ImageDefinition=extract('(?i)/images/([^/]+)', 1, ImageId),
+    DiskGeneration=iff(toupper(DiskGen) in ('V1', 'V2'), toupper(DiskGen), '')
+| extend GenerationImageText=tolower(strcat(ImageSku, ' ', ImageDefinition))
+| extend ImageHintsGen2=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen2|gen2|g2)($|[^a-z0-9])',
+    ImageHintsGen1=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen1|gen1|g1)($|[^a-z0-9])'
+| extend VmGeneration=case(isnotempty(DiskGeneration), DiskGeneration,
+    ImageHintsGen2 and not(ImageHintsGen1), 'V2',
+    ImageHintsGen1 and not(ImageHintsGen2), 'V1', 'Unknown'),
+    GenerationVerified=isnotempty(DiskGeneration)
+| extend VmGenerationEvidence=case(GenerationVerified, 'Managed OS disk hyperVGeneration',
+    ImageHintsGen1 and ImageHintsGen2, 'Conflicting configured image hints - disk generation unverified',
+    VmGeneration != 'Unknown' and IsVmss,
+        'Configured scale-set image hint - instance disk generation unverified',
+    VmGeneration != 'Unknown', 'Configured VM image hint - disk generation unverified',
+    'No usable disk generation or explicit configured image hint'),
+    VmGenerationDisplay=iff(not(GenerationVerified) and VmGeneration != 'Unknown',
+        strcat(VmGeneration, ' (image hint)'), VmGeneration)
 | extend Rec = tostring(parse_json('{ ...lifecycle lookup, see note below... }')[VmSize])
 | where isnotempty(Rec)
 | extend P = split(Rec, '|')
@@ -3106,7 +3309,7 @@ resources
         'Series purchase/renewal cutoff upcoming; coverage not assessed')
 // ---- readiness penalties, evaluated against the REAL fleet attributes ----
 | extend NeedsGen2 = iff(WarnCodes has 'g' and VmGeneration == 'V1', 1, 0)
-| extend GenUnknown = iff(WarnCodes has 'g' and VmGeneration == 'Unknown', 1, 0)
+| extend GenUnknown = iff(WarnCodes has 'g' and not(GenerationVerified) and NeedsGen2 == 0, 1, 0)
 | extend PenGen = iff(NeedsGen2 == 1, 45, iff(GenUnknown == 1, 20, 0))
 | extend PenArch = iff(WarnCodes has 'a', 50, 0)
 | extend PenMem = iff(WarnCodes has 'm', 25, 0)
@@ -3313,10 +3516,24 @@ resources
               DiskAdeConfigured = tobool(properties.encryptionSettingsCollection.enabled),
               DiskControllers = tostring(properties.supportedCapabilities.diskControllerTypes)
   ) on OsDiskId
-| extend VmGeneration = case(
-        isnotempty(DiskGen), DiskGen,
-        ImageSku has 'gen2' or ImageSku has '-g2', 'V2',
-        'Unknown')
+
+| extend ImageDefinition=extract('(?i)/images/([^/]+)', 1, ImageId),
+    DiskGeneration=iff(toupper(DiskGen) in ('V1', 'V2'), toupper(DiskGen), '')
+| extend GenerationImageText=tolower(strcat(ImageSku, ' ', ImageDefinition))
+| extend ImageHintsGen2=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen2|gen2|g2)($|[^a-z0-9])',
+    ImageHintsGen1=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen1|gen1|g1)($|[^a-z0-9])'
+| extend VmGeneration=case(isnotempty(DiskGeneration), DiskGeneration,
+    ImageHintsGen2 and not(ImageHintsGen1), 'V2',
+    ImageHintsGen1 and not(ImageHintsGen2), 'V1', 'Unknown'),
+    GenerationVerified=isnotempty(DiskGeneration)
+| extend VmGenerationEvidence=case(GenerationVerified, 'Managed OS disk hyperVGeneration',
+    ImageHintsGen1 and ImageHintsGen2, 'Conflicting configured image hints - disk generation unverified',
+    VmGeneration != 'Unknown' and IsVmss,
+        'Configured scale-set image hint - instance disk generation unverified',
+    VmGeneration != 'Unknown', 'Configured VM image hint - disk generation unverified',
+    'No usable disk generation or explicit configured image hint'),
+    VmGenerationDisplay=iff(not(GenerationVerified) and VmGeneration != 'Unknown',
+        strcat(VmGeneration, ' (image hint)'), VmGeneration)
 | extend Rec = tostring(parse_json('{ ...lifecycle lookup, see note below... }')[VmSize])
 | where isnotempty(Rec)
 | extend P = split(Rec, '|')
@@ -3355,7 +3572,7 @@ resources
         'Series purchase/renewal cutoff upcoming; coverage not assessed')
 // ---- readiness penalties, evaluated against the REAL fleet attributes ----
 | extend NeedsGen2 = iff(WarnCodes has 'g' and VmGeneration == 'V1', 1, 0)
-| extend GenUnknown = iff(WarnCodes has 'g' and VmGeneration == 'Unknown', 1, 0)
+| extend GenUnknown = iff(WarnCodes has 'g' and not(GenerationVerified) and NeedsGen2 == 0, 1, 0)
 | extend PenGen = iff(NeedsGen2 == 1, 45, iff(GenUnknown == 1, 20, 0))
 | extend PenArch = iff(WarnCodes has 'a', 50, 0)
 | extend PenMem = iff(WarnCodes has 'm', 25, 0)
@@ -3498,10 +3715,24 @@ resources
               DiskAdeConfigured = tobool(properties.encryptionSettingsCollection.enabled),
               DiskControllers = tostring(properties.supportedCapabilities.diskControllerTypes)
   ) on OsDiskId
-| extend VmGeneration = case(
-        isnotempty(DiskGen), DiskGen,
-        ImageSku has 'gen2' or ImageSku has '-g2', 'V2',
-        'Unknown')
+
+| extend ImageDefinition=extract('(?i)/images/([^/]+)', 1, ImageId),
+    DiskGeneration=iff(toupper(DiskGen) in ('V1', 'V2'), toupper(DiskGen), '')
+| extend GenerationImageText=tolower(strcat(ImageSku, ' ', ImageDefinition))
+| extend ImageHintsGen2=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen2|gen2|g2)($|[^a-z0-9])',
+    ImageHintsGen1=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen1|gen1|g1)($|[^a-z0-9])'
+| extend VmGeneration=case(isnotempty(DiskGeneration), DiskGeneration,
+    ImageHintsGen2 and not(ImageHintsGen1), 'V2',
+    ImageHintsGen1 and not(ImageHintsGen2), 'V1', 'Unknown'),
+    GenerationVerified=isnotempty(DiskGeneration)
+| extend VmGenerationEvidence=case(GenerationVerified, 'Managed OS disk hyperVGeneration',
+    ImageHintsGen1 and ImageHintsGen2, 'Conflicting configured image hints - disk generation unverified',
+    VmGeneration != 'Unknown' and IsVmss,
+        'Configured scale-set image hint - instance disk generation unverified',
+    VmGeneration != 'Unknown', 'Configured VM image hint - disk generation unverified',
+    'No usable disk generation or explicit configured image hint'),
+    VmGenerationDisplay=iff(not(GenerationVerified) and VmGeneration != 'Unknown',
+        strcat(VmGeneration, ' (image hint)'), VmGeneration)
 | extend Rec = tostring(parse_json('{ ...lifecycle lookup, see note below... }')[VmSize])
 | where isnotempty(Rec)
 | extend P = split(Rec, '|')
@@ -3540,7 +3771,7 @@ resources
         'Series purchase/renewal cutoff upcoming; coverage not assessed')
 // ---- readiness penalties, evaluated against the REAL fleet attributes ----
 | extend NeedsGen2 = iff(WarnCodes has 'g' and VmGeneration == 'V1', 1, 0)
-| extend GenUnknown = iff(WarnCodes has 'g' and VmGeneration == 'Unknown', 1, 0)
+| extend GenUnknown = iff(WarnCodes has 'g' and not(GenerationVerified) and NeedsGen2 == 0, 1, 0)
 | extend PenGen = iff(NeedsGen2 == 1, 45, iff(GenUnknown == 1, 20, 0))
 | extend PenArch = iff(WarnCodes has 'a', 50, 0)
 | extend PenMem = iff(WarnCodes has 'm', 25, 0)
@@ -3719,10 +3950,24 @@ resources
               DiskAdeConfigured = tobool(properties.encryptionSettingsCollection.enabled),
               DiskControllers = tostring(properties.supportedCapabilities.diskControllerTypes)
   ) on OsDiskId
-| extend VmGeneration = case(
-        isnotempty(DiskGen), DiskGen,
-        ImageSku has 'gen2' or ImageSku has '-g2', 'V2',
-        'Unknown')
+
+| extend ImageDefinition=extract('(?i)/images/([^/]+)', 1, ImageId),
+    DiskGeneration=iff(toupper(DiskGen) in ('V1', 'V2'), toupper(DiskGen), '')
+| extend GenerationImageText=tolower(strcat(ImageSku, ' ', ImageDefinition))
+| extend ImageHintsGen2=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen2|gen2|g2)($|[^a-z0-9])',
+    ImageHintsGen1=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen1|gen1|g1)($|[^a-z0-9])'
+| extend VmGeneration=case(isnotempty(DiskGeneration), DiskGeneration,
+    ImageHintsGen2 and not(ImageHintsGen1), 'V2',
+    ImageHintsGen1 and not(ImageHintsGen2), 'V1', 'Unknown'),
+    GenerationVerified=isnotempty(DiskGeneration)
+| extend VmGenerationEvidence=case(GenerationVerified, 'Managed OS disk hyperVGeneration',
+    ImageHintsGen1 and ImageHintsGen2, 'Conflicting configured image hints - disk generation unverified',
+    VmGeneration != 'Unknown' and IsVmss,
+        'Configured scale-set image hint - instance disk generation unverified',
+    VmGeneration != 'Unknown', 'Configured VM image hint - disk generation unverified',
+    'No usable disk generation or explicit configured image hint'),
+    VmGenerationDisplay=iff(not(GenerationVerified) and VmGeneration != 'Unknown',
+        strcat(VmGeneration, ' (image hint)'), VmGeneration)
 | extend Rec = tostring(parse_json('{ ...lifecycle lookup, see note below... }')[VmSize])
 | where isnotempty(Rec)
 | extend P = split(Rec, '|')
@@ -3761,7 +4006,7 @@ resources
         'Series purchase/renewal cutoff upcoming; coverage not assessed')
 // ---- readiness penalties, evaluated against the REAL fleet attributes ----
 | extend NeedsGen2 = iff(WarnCodes has 'g' and VmGeneration == 'V1', 1, 0)
-| extend GenUnknown = iff(WarnCodes has 'g' and VmGeneration == 'Unknown', 1, 0)
+| extend GenUnknown = iff(WarnCodes has 'g' and not(GenerationVerified) and NeedsGen2 == 0, 1, 0)
 | extend PenGen = iff(NeedsGen2 == 1, 45, iff(GenUnknown == 1, 20, 0))
 | extend PenArch = iff(WarnCodes has 'a', 50, 0)
 | extend PenMem = iff(WarnCodes has 'm', 25, 0)
@@ -3919,10 +4164,24 @@ resources
               DiskAdeConfigured = tobool(properties.encryptionSettingsCollection.enabled),
               DiskControllers = tostring(properties.supportedCapabilities.diskControllerTypes)
   ) on OsDiskId
-| extend VmGeneration = case(
-        isnotempty(DiskGen), DiskGen,
-        ImageSku has 'gen2' or ImageSku has '-g2', 'V2',
-        'Unknown')
+
+| extend ImageDefinition=extract('(?i)/images/([^/]+)', 1, ImageId),
+    DiskGeneration=iff(toupper(DiskGen) in ('V1', 'V2'), toupper(DiskGen), '')
+| extend GenerationImageText=tolower(strcat(ImageSku, ' ', ImageDefinition))
+| extend ImageHintsGen2=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen2|gen2|g2)($|[^a-z0-9])',
+    ImageHintsGen1=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen1|gen1|g1)($|[^a-z0-9])'
+| extend VmGeneration=case(isnotempty(DiskGeneration), DiskGeneration,
+    ImageHintsGen2 and not(ImageHintsGen1), 'V2',
+    ImageHintsGen1 and not(ImageHintsGen2), 'V1', 'Unknown'),
+    GenerationVerified=isnotempty(DiskGeneration)
+| extend VmGenerationEvidence=case(GenerationVerified, 'Managed OS disk hyperVGeneration',
+    ImageHintsGen1 and ImageHintsGen2, 'Conflicting configured image hints - disk generation unverified',
+    VmGeneration != 'Unknown' and IsVmss,
+        'Configured scale-set image hint - instance disk generation unverified',
+    VmGeneration != 'Unknown', 'Configured VM image hint - disk generation unverified',
+    'No usable disk generation or explicit configured image hint'),
+    VmGenerationDisplay=iff(not(GenerationVerified) and VmGeneration != 'Unknown',
+        strcat(VmGeneration, ' (image hint)'), VmGeneration)
 | extend Rec = tostring(parse_json('{ ...lifecycle lookup, see note below... }')[VmSize])
 | where isnotempty(Rec)
 | extend P = split(Rec, '|')
@@ -3961,7 +4220,7 @@ resources
         'Series purchase/renewal cutoff upcoming; coverage not assessed')
 // ---- readiness penalties, evaluated against the REAL fleet attributes ----
 | extend NeedsGen2 = iff(WarnCodes has 'g' and VmGeneration == 'V1', 1, 0)
-| extend GenUnknown = iff(WarnCodes has 'g' and VmGeneration == 'Unknown', 1, 0)
+| extend GenUnknown = iff(WarnCodes has 'g' and not(GenerationVerified) and NeedsGen2 == 0, 1, 0)
 | extend PenGen = iff(NeedsGen2 == 1, 45, iff(GenUnknown == 1, 20, 0))
 | extend PenArch = iff(WarnCodes has 'a', 50, 0)
 | extend PenMem = iff(WarnCodes has 'm', 25, 0)
@@ -4083,10 +4342,24 @@ resources
               DiskAdeConfigured = tobool(properties.encryptionSettingsCollection.enabled),
               DiskControllers = tostring(properties.supportedCapabilities.diskControllerTypes)
   ) on OsDiskId
-| extend VmGeneration = case(
-        isnotempty(DiskGen), DiskGen,
-        ImageSku has 'gen2' or ImageSku has '-g2', 'V2',
-        'Unknown')
+
+| extend ImageDefinition=extract('(?i)/images/([^/]+)', 1, ImageId),
+    DiskGeneration=iff(toupper(DiskGen) in ('V1', 'V2'), toupper(DiskGen), '')
+| extend GenerationImageText=tolower(strcat(ImageSku, ' ', ImageDefinition))
+| extend ImageHintsGen2=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen2|gen2|g2)($|[^a-z0-9])',
+    ImageHintsGen1=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen1|gen1|g1)($|[^a-z0-9])'
+| extend VmGeneration=case(isnotempty(DiskGeneration), DiskGeneration,
+    ImageHintsGen2 and not(ImageHintsGen1), 'V2',
+    ImageHintsGen1 and not(ImageHintsGen2), 'V1', 'Unknown'),
+    GenerationVerified=isnotempty(DiskGeneration)
+| extend VmGenerationEvidence=case(GenerationVerified, 'Managed OS disk hyperVGeneration',
+    ImageHintsGen1 and ImageHintsGen2, 'Conflicting configured image hints - disk generation unverified',
+    VmGeneration != 'Unknown' and IsVmss,
+        'Configured scale-set image hint - instance disk generation unverified',
+    VmGeneration != 'Unknown', 'Configured VM image hint - disk generation unverified',
+    'No usable disk generation or explicit configured image hint'),
+    VmGenerationDisplay=iff(not(GenerationVerified) and VmGeneration != 'Unknown',
+        strcat(VmGeneration, ' (image hint)'), VmGeneration)
 | extend Rec = tostring(parse_json('{ ...lifecycle lookup, see note below... }')[VmSize])
 | where isnotempty(Rec)
 | extend P = split(Rec, '|')
@@ -4125,7 +4398,7 @@ resources
         'Series purchase/renewal cutoff upcoming; coverage not assessed')
 // ---- readiness penalties, evaluated against the REAL fleet attributes ----
 | extend NeedsGen2 = iff(WarnCodes has 'g' and VmGeneration == 'V1', 1, 0)
-| extend GenUnknown = iff(WarnCodes has 'g' and VmGeneration == 'Unknown', 1, 0)
+| extend GenUnknown = iff(WarnCodes has 'g' and not(GenerationVerified) and NeedsGen2 == 0, 1, 0)
 | extend PenGen = iff(NeedsGen2 == 1, 45, iff(GenUnknown == 1, 20, 0))
 | extend PenArch = iff(WarnCodes has 'a', 50, 0)
 | extend PenMem = iff(WarnCodes has 'm', 25, 0)
@@ -4374,10 +4647,24 @@ resources
               DiskAdeConfigured = tobool(properties.encryptionSettingsCollection.enabled),
               DiskControllers = tostring(properties.supportedCapabilities.diskControllerTypes)
   ) on OsDiskId
-| extend VmGeneration = case(
-        isnotempty(DiskGen), DiskGen,
-        ImageSku has 'gen2' or ImageSku has '-g2', 'V2',
-        'Unknown')
+
+| extend ImageDefinition=extract('(?i)/images/([^/]+)', 1, ImageId),
+    DiskGeneration=iff(toupper(DiskGen) in ('V1', 'V2'), toupper(DiskGen), '')
+| extend GenerationImageText=tolower(strcat(ImageSku, ' ', ImageDefinition))
+| extend ImageHintsGen2=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen2|gen2|g2)($|[^a-z0-9])',
+    ImageHintsGen1=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen1|gen1|g1)($|[^a-z0-9])'
+| extend VmGeneration=case(isnotempty(DiskGeneration), DiskGeneration,
+    ImageHintsGen2 and not(ImageHintsGen1), 'V2',
+    ImageHintsGen1 and not(ImageHintsGen2), 'V1', 'Unknown'),
+    GenerationVerified=isnotempty(DiskGeneration)
+| extend VmGenerationEvidence=case(GenerationVerified, 'Managed OS disk hyperVGeneration',
+    ImageHintsGen1 and ImageHintsGen2, 'Conflicting configured image hints - disk generation unverified',
+    VmGeneration != 'Unknown' and IsVmss,
+        'Configured scale-set image hint - instance disk generation unverified',
+    VmGeneration != 'Unknown', 'Configured VM image hint - disk generation unverified',
+    'No usable disk generation or explicit configured image hint'),
+    VmGenerationDisplay=iff(not(GenerationVerified) and VmGeneration != 'Unknown',
+        strcat(VmGeneration, ' (image hint)'), VmGeneration)
 | extend Rec = tostring(parse_json('{ ...lifecycle lookup, see note below... }')[VmSize])
 | where isnotempty(Rec)
 | extend P = split(Rec, '|')
@@ -4417,7 +4704,7 @@ resources
         'Series purchase/renewal cutoff upcoming; coverage not assessed')
 // ---- readiness penalties, evaluated against the REAL fleet attributes ----
 | extend NeedsGen2 = iff(WarnCodes has 'g' and VmGeneration == 'V1', 1, 0)
-| extend GenUnknown = iff(WarnCodes has 'g' and VmGeneration == 'Unknown', 1, 0)
+| extend GenUnknown = iff(WarnCodes has 'g' and not(GenerationVerified) and NeedsGen2 == 0, 1, 0)
 | extend PenGen = iff(NeedsGen2 == 1, 45, iff(GenUnknown == 1, 20, 0))
 | extend PenArch = iff(WarnCodes has 'a', 50, 0)
 | extend PenMem = iff(WarnCodes has 'm', 25, 0)
@@ -4526,6 +4813,7 @@ resources
                 '; Current OS disk does not advertise NVMe - validate image/disk/boot-driver compatibility', '')))
 | extend Validation = strcat('Catalogue region: ', TargetInRegion, '. ', OsEvidence, '. ',
         EncryptionEvidence, '. ', ImageProvenance,
+        '. Generation evidence: ', VmGenerationEvidence,
         '. ', NvmeOsHint, '. ', ManaOsHint,
         '. Unverified: MANA/traffic, target policy/capacity, storage IOPS/NIC limits, application/rollback. ',
         'Use Plan > Capacity & quota with the matching target scenario; the default V5-first result is not a V6/V7-path quota approval.',
@@ -4536,7 +4824,8 @@ resources
          NvmeRequired = iff(isempty(RecommendedTarget), tobool(''), PenNvme > 0)
 | extend TargetSelection = iff(isempty(RecommendedTarget), 'Not met', 'Met'),
          GenerationSupport = case(isempty(RecommendedTarget) or VmGeneration == 'Unknown', 'Unknown',
-             NeedsGen2 == 1, 'Not met', 'Met'),
+             NeedsGen2 == 1, 'Not met',
+             WarnCodes has 'g' and not(GenerationVerified), 'Unknown', 'Met'),
          ConversionOS = case(isempty(RecommendedTarget), 'Unknown',
              isempty(OsType) and WarnCodes has 'g' and VmGeneration != 'V2', 'Unknown',
              not(WarnCodes has 'g') or VmGeneration == 'V2' or OsType !~ 'Windows', 'Not applicable',
@@ -4577,7 +4866,8 @@ resources
           DiskLimits, NicLimits, Quota, Policy, AllocationCapacity, Backup, AsrConversion,
           ApplicationValidation, Rollback,
           Prerequisites, Validation, ResourceId,
-          VmGeneration, ConversionRequired, NvmeRequired, ImageProvenance, OsEvidence, EncryptionEvidence,
+          VmGeneration, VmGenerationDisplay, VmGenerationEvidence, GenerationVerified,
+          ConversionRequired, NvmeRequired, ImageProvenance, OsEvidence, EncryptionEvidence,
           OsHintSource, NvmeOsHint, ManaOsHint, NvmeDriverValidation, ManaDriverValidation,
           NvmeOsReference, ManaOsReference, OsReferenceChecked
 | order by Resource asc

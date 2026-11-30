@@ -496,6 +496,27 @@ def inventory_query(include_flexible_members=False, include_placement_zones=Fals
           Region = location, VmSize, Instances, OsType, OsDiskId, AvSetId, PowerState, ComputePriority, Zone, ImageSku, ImageId, ImagePublisher, ImageOffer, GuestOsName, IsVmss, Tags = tags{', PlacementZones = zones' if include_placement_zones else ''}"""
 
 
+def generation_query():
+    return r"""
+| extend ImageDefinition=extract('(?i)/images/([^/]+)', 1, ImageId),
+    DiskGeneration=iff(toupper(DiskGen) in ('V1', 'V2'), toupper(DiskGen), '')
+| extend GenerationImageText=tolower(strcat(ImageSku, ' ', ImageDefinition))
+| extend ImageHintsGen2=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen2|gen2|g2)($|[^a-z0-9])',
+    ImageHintsGen1=GenerationImageText matches regex @'(^|[^a-z0-9])(v[0-9]+gen1|gen1|g1)($|[^a-z0-9])'
+| extend VmGeneration=case(isnotempty(DiskGeneration), DiskGeneration,
+    ImageHintsGen2 and not(ImageHintsGen1), 'V2',
+    ImageHintsGen1 and not(ImageHintsGen2), 'V1', 'Unknown'),
+    GenerationVerified=isnotempty(DiskGeneration)
+| extend VmGenerationEvidence=case(GenerationVerified, 'Managed OS disk hyperVGeneration',
+    ImageHintsGen1 and ImageHintsGen2, 'Conflicting configured image hints - disk generation unverified',
+    VmGeneration != 'Unknown' and IsVmss,
+        'Configured scale-set image hint - instance disk generation unverified',
+    VmGeneration != 'Unknown', 'Configured VM image hint - disk generation unverified',
+    'No usable disk generation or explicit configured image hint'),
+    VmGenerationDisplay=iff(not(GenerationVerified) and VmGeneration != 'Unknown',
+        strcat(VmGeneration, ' (image hint)'), VmGeneration)"""
+
+
 def base_query(sku_map, tgt_regions, region_ids, include_optional=True,
                use_lookup_parameters=False, lookup_parameters=BASE_LOOKUP_PARAMETERS,
                include_flexible_members=False, include_placement_zones=False):
@@ -513,10 +534,7 @@ def base_query(sku_map, tgt_regions, region_ids, include_optional=True,
               DiskAdeConfigured = tobool(properties.encryptionSettingsCollection.enabled),
               DiskControllers = tostring(properties.supportedCapabilities.diskControllerTypes)
   ) on OsDiskId
-| extend VmGeneration = case(
-        isnotempty(DiskGen), DiskGen,
-        ImageSku has 'gen2' or ImageSku has '-g2', 'V2',
-        'Unknown')
+""" + generation_query() + f"""
 | extend Rec = tostring(parse_json('{m}')[VmSize])
 | where isnotempty(Rec)
 | extend P = split(Rec, '|')
@@ -555,7 +573,7 @@ def base_query(sku_map, tgt_regions, region_ids, include_optional=True,
         'Series purchase/renewal cutoff upcoming; coverage not assessed')
 // ---- readiness penalties, evaluated against the REAL fleet attributes ----
 | extend NeedsGen2 = iff(WarnCodes has 'g' and VmGeneration == 'V1', 1, 0)
-| extend GenUnknown = iff(WarnCodes has 'g' and VmGeneration == 'Unknown', 1, 0)
+| extend GenUnknown = iff(WarnCodes has 'g' and not(GenerationVerified) and NeedsGen2 == 0, 1, 0)
 | extend PenGen = iff(NeedsGen2 == 1, {PENALTY['gen1_not_supported']}, iff(GenUnknown == 1, 20, 0))
 | extend PenArch = iff(WarnCodes has 'a', {PENALTY['cpu_architecture_change']}, 0)
 | extend PenMem = iff(WarnCodes has 'm', {PENALTY['memory_downgrade']}, 0)
@@ -1367,6 +1385,8 @@ def assessment_key():
         + "\n".join(f"| {name} | {description} |" for name, description in ASSESSMENT_CHECKS.items())
         + "\n\n**Evidence fields:** Prerequisites explains target-specific actions; Validation lists "
         "evidence and remaining work. VmGeneration comes from disk metadata or a labelled image hint; "
+        "VmGenerationDisplay labels image hints, and VmGenerationEvidence/GenerationVerified distinguish "
+        "configured images from managed-disk evidence. An image hint alone does not pass a Gen2-only check. "
         "ConversionRequired/NvmeRequired describe the chosen target. OsEvidence, EncryptionEvidence "
         "and ImageProvenance are observations/hints, not guest certification. OsHintSource, NvmeOsHint, "
         "ManaOsHint and their reference/date fields identify the captured OS guidance. "
@@ -1459,6 +1479,7 @@ def upgrade_path_panel(generation, lookups):
                 '; Current OS disk does not advertise NVMe - validate image/disk/boot-driver compatibility', '')))
 | extend Validation = strcat('Catalogue region: ', TargetInRegion, '. ', OsEvidence, '. ',
         EncryptionEvidence, '. ', ImageProvenance,
+        '. Generation evidence: ', VmGenerationEvidence,
         '. ', NvmeOsHint, '. ', ManaOsHint,
         '. Unverified: MANA/traffic, target policy/capacity, storage IOPS/NIC limits, application/rollback. ',
         'Use Plan > Capacity & quota with the matching target scenario; the default V5-first result is not a V6/V7-path quota approval.',
@@ -1469,7 +1490,8 @@ def upgrade_path_panel(generation, lookups):
          NvmeRequired = iff(isempty(RecommendedTarget), tobool(''), PenNvme > 0)
 | extend TargetSelection = iff(isempty(RecommendedTarget), 'Not met', 'Met'),
          GenerationSupport = case(isempty(RecommendedTarget) or VmGeneration == 'Unknown', 'Unknown',
-             NeedsGen2 == 1, 'Not met', 'Met'),
+             NeedsGen2 == 1, 'Not met',
+             WarnCodes has 'g' and not(GenerationVerified), 'Unknown', 'Met'),
          ConversionOS = case(isempty(RecommendedTarget), 'Unknown',
              isempty(OsType) and WarnCodes has 'g' and VmGeneration != 'V2', 'Unknown',
              not(WarnCodes has 'g') or VmGeneration == 'V2' or OsType !~ 'Windows', 'Not applicable',
@@ -1513,7 +1535,8 @@ def upgrade_path_panel(generation, lookups):
           DiskLimits, NicLimits, Quota, Policy, AllocationCapacity, Backup, AsrConversion,
           ApplicationValidation, Rollback,
           Prerequisites, Validation, ResourceId,
-          VmGeneration, ConversionRequired, NvmeRequired, ImageProvenance, OsEvidence, EncryptionEvidence,
+          VmGeneration, VmGenerationDisplay, VmGenerationEvidence, GenerationVerified,
+          ConversionRequired, NvmeRequired, ImageProvenance, OsEvidence, EncryptionEvidence,
           OsHintSource, NvmeOsHint, ManaOsHint, NvmeDriverValidation, ManaDriverValidation,
           NvmeOsReference, ManaOsReference, OsReferenceChecked
 | order by Resource asc"""
@@ -1541,7 +1564,8 @@ def upgrade_path_panel(generation, lookups):
         "- If required, validate NVMe image/disk capability, boot-critical driver and an actual converted-disk boot.\n"
         "- Validate MANA hardware, driver and traffic separately; custom image origin is not proof of a missing driver.\n"
         "- Confirm local-disk capacity/performance, disk/NIC limits, quota/policy/zone/cluster availability, applications and rollback.")
-    hidden = ("ResourceId", "Prerequisites", "Validation", "VmGeneration", "ConversionRequired", "NvmeRequired",
+    hidden = ("ResourceId", "Prerequisites", "Validation", "VmGeneration", "VmGenerationDisplay",
+              "VmGenerationEvidence", "GenerationVerified", "ConversionRequired", "NvmeRequired",
               "ImageProvenance", "OsEvidence", "EncryptionEvidence", "OsHintSource",
               "NvmeOsHint", "ManaOsHint", "NvmeDriverValidation", "ManaDriverValidation",
               "NvmeOsReference", "ManaOsReference", "OsReferenceChecked") + tuple(
@@ -2415,10 +2439,10 @@ def build(data):
 
     ov.append(arg_query(
         base_impacted + """
-| summarize Resources = count(), Instances = sum(Instances) by VmGeneration
+| summarize Resources = count(), Instances = sum(Instances) by VmGeneration=VmGenerationDisplay
 | order by Instances desc""",
         "ov-gen", visualization="piechart", size=1, width="50",
-        title="Impacted resources by actual VM generation"))
+        title="Impacted resources by VM generation - image hints labelled"))
 
     ov.append(arg_query(
         base_impacted + """
@@ -2506,14 +2530,17 @@ def build(data):
         "Every VM and scale set whose current size carries an announced retirement or "
         "end-of-life status. **Platform score** is 0-100 for scored configuration differences, "
         "not application readiness. **100 is not migration approval.** The listed checks are "
-        "not exhaustive: guest drivers, service ownership, HA, backup and rollback still need evidence.",
+        "not exhaustive: guest drivers, service ownership, HA, backup and rollback still need evidence. "
+        "**Gen:** V1/V2 uses managed OS-disk metadata; '(image hint)' is configured image metadata, "
+        "not an instance-disk check. Zero-instance scale sets can still have an image hint.",
         "imp-intro"))
     imp.append(arg_query(
         base_impacted + """
 | where '{LifecycleFilter}' has Lifecycle
-| project Name, ResourceGroup, Region, VmSize, Instances, VmGeneration,
+| project Name, ResourceGroup, Region, VmSize, Instances, VmGenerationDisplay,
           RecommendedTarget, TargetInRegion, RetiresOn, ReadinessScore,
-          Blockers, MigrationApproval, ResourceId, Lifecycle, OfficialLifecycleStage
+          Blockers, MigrationApproval, ResourceId, Lifecycle, OfficialLifecycleStage,
+          VmGeneration, VmGenerationEvidence, GenerationVerified
 | order by ReadinessScore asc, RetiresOn asc""",
         "imp-grid", size=1, export=True, title="Retiring virtual machines and scale sets",
         grid=grid_settings(
@@ -2521,7 +2548,7 @@ def build(data):
             # roughly 130px per column, which leaves short values like "V1" or
             # "eastus2" swimming in white space; ch units size to the text.
             {"Name": "18ch", "ResourceGroup": "17ch", "Region": "11ch",
-             "VmSize": "18ch", "Instances": "12ch", "VmGeneration": "8ch",
+             "VmSize": "18ch", "Instances": "12ch", "VmGenerationDisplay": "16ch",
              "RecommendedTarget": "21ch", "TargetInRegion": "14ch",
              "RetiresOn": "13ch", "ReadinessScore": "12ch", "Blockers": "32ch"},
             [
@@ -2541,13 +2568,14 @@ def build(data):
                          "text": "Available"}]}),
                 fmt("ResourceId", 5),
                 fmt("Lifecycle", 5), fmt("OfficialLifecycleStage", 5),
+                fmt("VmGeneration", 5), fmt("VmGenerationEvidence", 5), fmt("GenerationVerified", 5),
             ],
             filter=True,
             sortBy=[{"itemKey": "ReadinessScore", "sortOrder": 1}],
             labelSettings=[
                 {"columnId": "ResourceGroup", "label": "Resource group"},
                 {"columnId": "VmSize", "label": "Current size"},
-                {"columnId": "VmGeneration", "label": "Gen"},
+                {"columnId": "VmGenerationDisplay", "label": "Gen"},
                 {"columnId": "RecommendedTarget", "label": "Recommended target"},
                 {"columnId": "TargetInRegion", "label": "In region"},
                 {"columnId": "RetiresOn", "label": "Retires on"},

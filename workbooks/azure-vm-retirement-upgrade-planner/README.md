@@ -608,6 +608,22 @@ The base query drops member VMs and lets the scale set represent them:
 correctly. Flexible is the current Azure default, so this affects most modern
 fleets.
 
+### Generation evidence for VMs and scale sets
+
+The **Gen** column distinguishes managed OS-disk `hyperVGeneration` (`V1`/`V2`)
+from a configured image marker (`V1 (image hint)`/`V2 (image hint)`).
+Explicit generation markers are read from the image SKU or gallery image-definition
+segment, including AKS Azure Linux `V3gen2`. The VM-size suffix (`F2s_v2`, for
+example) never determines Hyper-V generation. Image-version/resource-group names
+are not scanned for generation hints.
+
+This allows a scaled-to-zero AKS pool's scale-set model to show its configured
+Gen2 image without claiming a running instance or OS disk was verified. Valid
+disk evidence takes precedence over image hints; conflicting image markers or
+missing usable evidence remain Unknown. Exports retain `VmGeneration`,
+`VmGenerationDisplay`, `VmGenerationEvidence` and `GenerationVerified`.
+An image hint alone does not pass a Gen2-only target's generation check.
+
 ---
 
 ## Suggested migration approach
