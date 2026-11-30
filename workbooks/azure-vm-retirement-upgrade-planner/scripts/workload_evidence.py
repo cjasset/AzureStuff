@@ -68,7 +68,8 @@ def compute_evidence_query(filter_workload=True):
 | extend IsSqlExtension = IsExtension and tostring(properties.publisher) =~ 'Microsoft.SqlServer.Management'
             and (tostring(properties.type) =~ 'SqlIaaSAgent' or tostring(properties.typePropertiesType) =~ 'SqlIaaSAgent'),
          IsAdeExtension = IsExtension and tostring(properties.publisher) in~ ('Microsoft.Azure.Security', 'Microsoft.Azure.Security.Edp')
-            and tostring(properties.type) in~ ('AzureDiskEncryption', 'AzureDiskEncryptionForLinux'),
+            and (tostring(properties.type) in~ ('AzureDiskEncryption', 'AzureDiskEncryptionForLinux')
+                or tostring(properties.typePropertiesType) in~ ('AzureDiskEncryption', 'AzureDiskEncryptionForLinux')),
          IsSapExtension = IsExtension and tostring(properties.publisher) in~ ('Microsoft.AzureCAT.AzureEnhancedMonitoring', 'Microsoft.OSTCExtensions')
             and tostring(properties.type) in~ ('MonitorX64Windows', 'MonitorX64Linux', 'AzureEnhancedMonitorForLinux', 'AzureCATExtensionHandler')
 | extend ComputeProfile = iff(IsVmss, properties.virtualMachineProfile, properties)
@@ -160,6 +161,8 @@ def compute_evidence_query(filter_workload=True):
          AdeEvidence = case(AdeExtensionRows > 0, 'Extension observed - guest encryption state unverified',
              AdeDiskRows > 0, 'Attached-disk ADE configuration observed - confirm OS/data and guest state',
              'Guest encryption state unverified'),
+         OsType = tostring(Profile.storageProfile.osDisk.osType),
+         EncryptionAtHost = tobool(Profile.securityProfile.encryptionAtHost),
          InventoryRole = case(IsVmss, 'Scale-set model', isnotempty(tostring(Profile.virtualMachineScaleSet.id)), 'Flexible member detail - do not add to model capacity', 'Standalone VM')
 | join kind=leftouter (
     resources
@@ -216,12 +219,43 @@ def compute_evidence_query(filter_workload=True):
 | project Name, ResourceGroup, SubscriptionId, Region, VmSize, CatalogueCoverage, Workload, MigrationMethod,
     AcceleratedNetworking, ExpectedNics, DataDiskCount, SharedDiskEvidence, EphemeralOsDisk,
     UnmanagedDiskEvidence, Hibernation, SecurityType, SystemAssignedIdentity, MarketplacePlan, AdeEvidence,
-    AdeDiskRows, ApplianceEvidence, PlacementEvidence, DiskVisibilityComplete, NicVisibilityComplete,
+    AdeDiskRows, AdeExtensionRows, OsType, EncryptionAtHost,
+    ApplianceEvidence, PlacementEvidence, DiskVisibilityComplete, NicVisibilityComplete,
     ProvisionedDiskIops, ProvisionedDiskMBps,
     OsHintSource, NvmeOsHint, ManaOsHint, NvmeDriverValidation, ManaDriverValidation,
     OsReferenceChecked, NvmeOsReference, ManaOsReference, AssociationEvidence, OwnerIds, AvdHostPoolIds,
     SqlGroupIds, MigrationApproval, InventoryRole, ResourceId
 | order by Workload asc, Name asc"""
+
+
+def ade_assessment_query(evidence=None):
+    return (compute_evidence_query(filter_workload=False) if evidence is None else evidence) + r"""
+| where AdeDiskRows > 0 or AdeExtensionRows > 0
+| extend V6Target=tostring(split(tostring(parse_json('{V6PathSkuMap}')[VmSize]), '|')[3]),
+    V7Target=tostring(split(tostring(parse_json('{V7PathSkuMap}')[VmSize]), '|')[3])
+| extend RetirementDate=datetime(2028-09-15),
+    Exposure='ADE evidence detected - migrate before retirement; guest state unverified',
+    V6Assessment=case(isempty(V6Target), 'Unknown - no captured V6 target; validate exact SKU',
+        OsType =~ 'Linux', 'Review - ADE for Linux is unsupported with NVMe; validate target controller',
+        OsType !~ 'Windows', 'Unknown - verify guest OS and exact target restrictions',
+        tolower(V6Target) matches regex @'^standard_(d[0-9]+ds|d[0-9]+lds|e[0-9]+ds|d[0-9]+ads|d[0-9]+alds|e[0-9]+ads|d[0-9]+pds|d[0-9]+plds|e[0-9]+pds|e[0-9]+nds)_v6$',
+        'Blocked - Windows ADE unsupported on this V6 temporary-disk family',
+        'Review exact V6 SKU restrictions - not an ADE compatibility clearance'),
+    V7Assessment=case(OsType =~ 'Windows', 'Blocked - Windows ADE unsupported on V7 and newer',
+        isempty(V7Target), 'Unknown - no captured V7 target; validate exact SKU',
+        OsType =~ 'Linux', 'Review - ADE for Linux is unsupported with NVMe; validate target controller',
+        'Unknown - verify guest OS and exact target restrictions'),
+    AdeMigrationRoute=case(OsType =~ 'Linux',
+        'Linux: ADE OS disks require a new OS disk/VM; decrypt supported data disks and migrate data',
+        OsType =~ 'Windows',
+        'Windows: decrypt and verify; create clean managed disks and a new VM using the documented migration',
+        'Confirm OS and encrypted volumes; choose the documented Windows or Linux migration route'),
+    EvidenceLimit='Indexed extension/disk configuration only; not live BitLocker/dm-crypt status or proof of ADE history removal'
+| project Name, ResourceGroup, SubscriptionId, Region, VmSize, OsType, Exposure,
+    RetirementDate, AdeEvidence, AdeExtensionRows, AdeDiskRows, DiskVisibilityComplete,
+    EncryptionAtHost, V6Target, V6Assessment, V7Target, V7Assessment, AdeMigrationRoute,
+    Workload, MigrationMethod, InventoryRole, EvidenceLimit, ResourceId
+| order by Name asc"""
 
 
 def service_inventory_query():

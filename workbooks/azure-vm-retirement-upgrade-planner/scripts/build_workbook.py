@@ -21,7 +21,7 @@ import uuid
 
 from migration_guidance import (CLOSEOUT, COMMON_GATES, ROUTES, WORKLOADS,
                                 advisor_query, alternatives_query, target_fit_query)
-from workload_evidence import (compute_evidence_query, configured_pools_query,
+from workload_evidence import (ade_assessment_query, compute_evidence_query, configured_pools_query,
                                os_eligibility_query, service_inventory_query,
                                sql_evidence_query)
 from reservation_evidence import (FIRST_PAGE, coverage_query as reservation_coverage_query,
@@ -96,17 +96,6 @@ REGIONAL_PRICE_SOURCE = (
 REGIONAL_PRICE_V7_EXCLUSION_PATTERN = (
     r"^standard_(d[0-9]+(-[0-9]+)?(s|ds|ls|lds)|e[0-9]+(-[0-9]+)?(s|ds))_v7$"
 )
-
-# Tag keys that commonly carry the environment, in the casings seen in the
-# wild. Checked in order; the first non-empty value wins.
-_ENV_TAG_KEYS = [
-    "Environment", "environment", "ENVIRONMENT",
-    "Env", "env", "ENV",
-    "Tier", "tier", "Stage", "stage", "Usage", "usage",
-]
-ENV_TAGS = ("tolower(tostring(coalesce("
-            + ", ".join("{col}['" + k + "']" for k in _ENV_TAG_KEYS)
-            + ")))")
 
 BLOCKING = {"gen1_not_supported", "temp_disk_removed", "memory_downgrade",
             "cpu_architecture_change"}
@@ -1115,7 +1104,8 @@ WORKFLOW_REPORTS = {
         ("Reservation exposure", "reservations"),
         ("Workloads & owners", "discovery"), ("Catalogue coverage", "coverage")]),
     "assess": ("AssessView", [
-        ("V5 / V6 / V7 paths", "paths"), ("Routes & gates", "routes"), ("Required actions", "prereq"),
+        ("V5 / V6 / V7 paths", "paths"), ("ADE retirement & migration", "ade"),
+        ("Routes & gates", "routes"), ("Required actions", "prereq"),
         ("SQL opportunities", "sql")]),
     "planning": ("PlanView", [
         ("Live target availability", "availability"), ("Capacity & quota", "quota"),
@@ -1668,6 +1658,7 @@ def discovery_items():
                           "SubscriptionId", "OwnerIds", "AvdHostPoolIds", "SqlGroupIds",
                           "NvmeOsReference", "ManaOsReference", "OsReferenceChecked",
                           "NvmeDriverValidation", "ManaDriverValidation", "AdeDiskRows",
+                          "AdeExtensionRows", "OsType", "EncryptionAtHost",
                           "ApplianceEvidence", "PlacementEvidence", "DiskVisibilityComplete",
                           "NicVisibilityComplete", "ProvisionedDiskIops", "ProvisionedDiskMBps")], filter=True)),
         text_item(
@@ -2194,6 +2185,75 @@ def build(data):
 
     items.append(navigation_item("tabs", "WorkflowStage", WORKFLOW_STAGES))
 
+    items.append(group_item("grp-ade", "ade", [
+        text_item(
+            "## ADE retirement & migration\n\n"
+            "**Azure Disk Encryption (ADE) retires 15 September 2028.** Microsoft warns that "
+            "ADE-encrypted disks will fail to unlock after VM reboots after retirement. "
+            "Plan migration for affected VMs and retained backups before that date.\n\n"
+            "This panel finds **indexed ADE extension or attached-disk configuration evidence across all "
+            "observed compute**, independently of the lifecycle and workload filters, including modern and "
+            "uncatalogued SKUs. Evidence is not live guest encryption status. Extension absence does not prove "
+            "ADE was never used; SSE/CMK and encryption at host alone are not ADE signals. "
+            "Scale-set models/member visibility and inaccessible disks/extensions need separate verification; "
+            "Flexible member details are not additive to scale-set capacity.\n\n"
+            "**Target restrictions:** Windows ADE is unsupported on the documented V6 temporary-disk families "
+            "and on V7 and newer sizes. ADE for Linux is unsupported with NVMe. These are not blanket "
+            "restrictions on every V5/V6 resize. The captured V6/V7 targets below are planning candidates, "
+            "not live availability or migration approval.",
+            "ade-intro"),
+        arg_query(ade_assessment_query(), "ade-grid", size=1, export=True,
+                  title="ADE evidence - all observed compute, independent of SKU retirement",
+                  grid=grid_settings(
+                      {"Name": "18ch", "OsType": "8ch", "AdeEvidence": "35ch",
+                       "V6Assessment": "40ch", "V7Assessment": "35ch",
+                       "AdeMigrationRoute": "50ch", "Details": "10ch"},
+                      [fmt("Details", 1, formatOptions={"linkTarget": "GenericDetails",
+                                                       "linkIsContextBlade": True})]
+                      + [fmt(name, 5) for name in (
+                          "ResourceGroup", "SubscriptionId", "Region", "VmSize", "Exposure",
+                          "RetirementDate", "AdeExtensionRows", "AdeDiskRows", "DiskVisibilityComplete",
+                          "EncryptionAtHost", "V6Target", "V7Target", "Workload", "MigrationMethod",
+                          "InventoryRole", "EvidenceLimit", "ResourceId")], filter=True)),
+        text_item(
+            "### High-level migration off ADE\n\n"
+            "1. **Discover and protect:** confirm OS/data volumes and actual guest encryption state, "
+            "identify owners/dependencies, and validate recoverable backups, keys, downtime and rollback.\n"
+            "2. **Design the destination:** choose a supported VM/OS and enable host-based encryption "
+            "(HBE, Azure **encryption at host**); configure a Disk Encryption Set (DES) and customer-managed "
+            "keys (CMK) for persistent managed disks where required. Validate policy and key permissions.\n"
+            "3. **Migrate using the OS-specific procedure:** Windows can decrypt supported volumes, verify "
+            "completion and remove the ADE extension. Linux ADE-encrypted OS disks cannot be decrypted "
+            "through ADE disable: rebuild with a new OS disk and migrate the workload/data. Follow the "
+            "documented data-disk procedure where supported.\n"
+            "4. **Create clean disks and the replacement VM:** there is **no in-place ADE-to-HBE conversion**. "
+            "Decryption, snapshots and ordinary disk copies retain the ADE/UDE history flag; the documented "
+            "VHD Upload-based migration creates clean managed-disk objects. Do not just enable HBE on "
+            "previously ADE-encrypted disks.\n"
+            "5. **Validate and cut over:** verify HBE, DES/CMK access, application boot/I/O/networking, "
+            "backup/restore and rollback; refresh recovery copies and retire old assets/keys only after "
+            "approved retention and recovery requirements are met.\n\n"
+            "### Why HBE + CMK?\n\n"
+            "**HBE + CMK provides the replacement coverage for ADE's disk, cache and temporary-disk "
+            "encryption needs without ADE's in-guest BitLocker/dm-crypt CPU and agent overhead.** "
+            "Encryption at host does not consume guest VM CPU. DES-backed CMK provides customer key "
+            "control for persistent OS/data disks and their caches; **temporary disks and ephemeral OS "
+            "disks use platform-managed keys**, not CMK. Key lifecycle, permissions and operational "
+            "management still apply. This is not guest-controlled encryption or a blanket compliance "
+            "equivalence claim; confirm security requirements and supported VM/disk combinations.\n\n"
+            "[ADE migration procedure](https://learn.microsoft.com/azure/virtual-machines/disk-encryption-migrate) | "
+            "[Windows ADE restrictions](https://learn.microsoft.com/azure/virtual-machines/windows/disk-encryption-windows) | "
+            "[NVMe migration restrictions](https://learn.microsoft.com/azure/virtual-machines/migration/scsi-to-nvme-migration) | "
+            "[Encryption at host and CMK](https://learn.microsoft.com/azure/virtual-machines/disk-encryption)",
+            "ade-migration-guide"),
+    ]))
+    ade_grid = items[-1]["content"]["items"][1]["content"]
+    ade_grid["query"] += "\n| extend Details = 'Details'"
+    ade_grid["noDataMessage"] = (
+        "No indexed ADE extension or attached-disk configuration evidence returned in readable compute. "
+        "This is not proof of no ADE or no historical ADE usage; check permissions, disk/extension visibility, "
+        "scale-set instances and guest encryption state.")
+
     items.append(group_item("grp-routes", "routes", [
         text_item("## Choose the supported operation, not just a target SKU\n\n"
                   "Review **Details** for observed ADE, suspected appliance, placement and ownership "
@@ -2213,6 +2273,7 @@ def build(data):
                           "AcceleratedNetworking", "ExpectedNics", "DataDiskCount", "SharedDiskEvidence",
                           "EphemeralOsDisk", "UnmanagedDiskEvidence", "Hibernation", "SecurityType",
                           "SystemAssignedIdentity", "MarketplacePlan", "AdeEvidence", "AdeDiskRows",
+                          "AdeExtensionRows", "OsType", "EncryptionAtHost",
                           "ApplianceEvidence", "PlacementEvidence", "DiskVisibilityComplete",
                           "NicVisibilityComplete", "ProvisionedDiskIops", "ProvisionedDiskMBps",
                           "OsHintSource", "NvmeOsHint", "ManaOsHint", "NvmeDriverValidation",
@@ -2721,168 +2782,35 @@ def build(data):
     # ---------------- TAB 5: Migration plan ----------------
     plan = []
     plan.append(text_item(
-        "### Suggested migration sequence\n"
-        "Waves are ordered to bank low-risk wins first and to leave enough runway for the "
-        "workloads that need prerequisite work. Front-load anything already Generation 2 and "
-        "NVMe-capable; start the Gen1 conversion track in parallel because it has the longest "
-        "lead time.\n\n"
-        "| Wave | Scope | Why it goes here |\n| --- | --- | --- |\n"
-        "| 1 | Few scored platform changes, non-production tag | Validate ownership and rehearse; not a no-risk claim |\n"
-        "| 2 | Few scored platform changes, production or unverified | Assess application, HA, backup and rollback before scheduling |\n"
-        "| 3 | Moderate scored platform changes | Validate NVMe/MANA and temp-disk dependencies |\n"
-        "| 4 | Substantial scored platform changes | Plan conversion, memory or region changes |\n"
-        "| 5 | Major scored platform changes | Assess redesign requirements and dependencies |\n\n"
-        "These are **platform triage suggestions**, not approved migration waves or application complexity ratings.\n\n"
-        "**How environment is determined.** Most fleets do not tag every VM, so the "
-        "workbook resolves environment through a cascade and reports which signal it "
-        "used:\n\n"
-        "| Order | Signal | Notes |\n| ---: | --- | --- |\n"
-        "| 1 | **Resource tag** | `Environment`, `Env`, `Tier`, `Stage` or `Usage`, any casing |\n"
-        "| 2 | **Resource group tag** | Same keys on the parent resource group |\n"
-        "| 3 | **Subscription tag** | Same keys on the subscription |\n"
-        "| 4 | **Dev/Test subscription offer** | A Visual Studio or Enterprise Dev/Test subscription cannot host production under the Azure offer terms |\n"
-        "| 5 | **Naming convention** | `dev`, `test`, `qa`, `uat`, `sandbox`, `staging` in the subscription or resource group name. Only ever read as non-production, never as production, because a name is weaker evidence than a tag |\n\n"
-        "Values are normalised, so `non-prod`, `non_prod` and `nonprod` read alike. "
-        "**Anything the cascade cannot resolve is sequenced as production**, not "
-        "non-production, because the cost of guessing wrong is a production outage "
-        "during what was sold as a no-risk pilot.\n\n"
-        "The **Environment** and **Signal** columns below show the verdict and its "
-        "source. If most rows read *Unverified*, the fastest fix is one "
-        "`Environment` tag on each resource group - that alone resolves the whole "
-        "estate through step 2.",
-        "plan-intro", width="50"))
-    plan.append(arg_query(
-        base_impacted + """
-| where DaysToRetirement >= 0
-| extend Quarter = strcat(format_datetime(RetiresOn, 'yyyy'), ' Q', toint((getmonth(RetiresOn) - 1) / 3) + 1)
-| summarize Instances = sum(Instances) by Quarter
-| order by Quarter asc""",
-        "plan-burndown", visualization="barchart", size=1, width="50",
-        title="Instances to migrate by retirement quarter"))
-    plan.append(arg_query(
-        base_impacted + f"""
-// Environment is resolved through a cascade, because most fleets do not tag
-// every VM. The most specific signal wins, and the source is reported so the
-// the signal it used is visible.
-//
-// A note on why this is not a tag-bag scan: the earlier `tostring(Tags) has
-// 'prod'` test was wrong in both directions. KQL `has` matches whole terms, so
-// "Production" did not match the term "prod" and a production VM was reported
-// as non-production, while "non-prod" tokenised to ["non","prod"] and matched,
-// and an unrelated tag such as Product=prod-catalog matched too.
-| extend EnvSelf = {ENV_TAGS.format(col='Tags')}
-| extend RgKey = tolower(strcat(SubscriptionId, '/', ResourceGroup))
-| join kind=leftouter (
-    resourcecontainers
-    | where type =~ 'microsoft.resources/subscriptions/resourcegroups'
-    | project RgKey = tolower(strcat(subscriptionId, '/', name)),
-              EnvRg = {ENV_TAGS.format(col='tags')}
-  ) on RgKey
-| join kind=leftouter (
-    resourcecontainers
-    | where type =~ 'microsoft.resources/subscriptions'
-    | project SubscriptionId = subscriptionId,
-              EnvSub = {ENV_TAGS.format(col='tags')},
-              QuotaId = tolower(tostring(properties.subscriptionPolicies.quotaId)),
-              SubName = tolower(name)
-  ) on SubscriptionId
-// A Visual Studio or Enterprise Dev/Test subscription cannot host production
-// under the Azure offer terms, so the offer itself is a reliable signal.
-| extend IsDevTestOffer = (QuotaId has 'devtest' or QuotaId startswith 'msdn')
-// Last resort: many estates encode environment in the subscription or resource
-// group name. Only read as non-production, never as production, because a name
-// is weaker evidence than a tag.
-| extend NameHint = strcat(' ', replace_regex(strcat(SubName, ' ', tolower(ResourceGroup)), '[^a-z0-9]', ' '), ' ')
-| extend NameSaysNonProd = (NameHint has ' dev ' or NameHint has ' test ' or NameHint has ' qa '
-        or NameHint has ' uat ' or NameHint has ' sandbox ' or NameHint has ' nonprod '
-        or NameHint has ' staging ' or NameHint has ' demo ')
-| extend EnvSource = case(
-        isnotempty(EnvSelf), 'Resource tag',
-        isnotempty(EnvRg), 'Resource group tag',
-        isnotempty(EnvSub), 'Subscription tag',
-        IsDevTestOffer, 'Dev/Test subscription offer',
-        NameSaysNonProd, 'Naming convention',
-        'No signal')
-| extend EnvRaw = case(
-        isnotempty(EnvSelf), EnvSelf,
-        isnotempty(EnvRg), EnvRg,
-        isnotempty(EnvSub), EnvSub,
-        IsDevTestOffer or NameSaysNonProd, 'devtest',
-        '')
-// Normalise so non-prod, non_prod and nonprod collapse to one token.
-| extend EnvNorm = replace_regex(EnvRaw, '[^a-z0-9]', '')
-| extend Environment = case(
-        isempty(EnvNorm), 'Unverified - no signal',
-        EnvNorm startswith 'non' or EnvNorm startswith 'pre'
-            or EnvNorm in ('dev','devtest','development','test','testing','qa','uat','stg',
-                           'stage','staging','sandbox','sbx','demo','poc','lab',
-                           'sit','training'), 'Non-production',
-        EnvNorm in ('prod','production','prd','live','prdn'), 'Production',
-        'Unverified - unrecognised value')
-// Only a confirmed non-production signal earns the wave 1 pilot slot. Anything
-// unverified is sequenced as production, because the cost of being wrong is a
-// production outage during what was sold as a no-risk pilot.
-| extend Wave = case(
-        ReadinessScore >= 85 and Environment == 'Non-production', 'Wave 1 - fewer platform changes, non-production tag',
-        ReadinessScore >= 85, 'Wave 2 - fewer platform changes, production or unverified',
-        ReadinessScore >= 60, 'Wave 3 - platform validation',
-        ReadinessScore >= 35, 'Wave 4 - prerequisites required',
-        'Wave 5 - re-architecture')
-| summarize Resources = count(), Instances = sum(Instances),
-            EarliestRetirement = min(RetiresOn),
-            AvgReadiness = round(avg(todouble(ReadinessScore)), 0),
-            Sizes = strcat_array(make_set(VmSize, 10), ', ')
-    by Wave, Environment, EnvSource
-| order by Wave asc""",
-        "plan-waves", size=4, export=True, title="Migration waves",
-        grid=grid_settings(
-            {"Wave": "18%", "Environment": "14%", "EnvSource": "14%", "Resources": "9%",
-             "Instances": "9%", "EarliestRetirement": "12%", "AvgReadiness": "9%",
-             "Sizes": "15%"},
-            [fmt("AvgReadiness", 8, formatOptions={"palette": "redGreen", "min": 0, "max": 100}),
-             date_col("EarliestRetirement"),
-             fmt("Environment", 18, formatOptions={"thresholdsOptions": "colors",
-                 "thresholdsGrid": [
-                     {"operator": "==", "thresholdValue": "Production",
-                      "representation": "orange", "text": "{0}{1}"},
-                     {"operator": "==", "thresholdValue": "Non-production",
-                      "representation": "green", "text": "{0}{1}"},
-                     {"operator": "Default", "representation": "gray", "text": "{0}{1}"}]})],
-            labelSettings=[
-                {"columnId": "EnvSource", "label": "Signal"},
-                {"columnId": "EarliestRetirement", "label": "Earliest retirement"},
-                {"columnId": "AvgReadiness", "label": "Avg platform score"},
-                {"columnId": "Sizes", "label": "Sizes in wave"},
-            ])))
-    plan.append(arg_query(
-        base_impacted + """
-| where ReadinessScore < 60
-| project Name, ResourceGroup, Region, VmSize, VmGeneration, RecommendedTarget,
-          ReadinessScore, Blockers, RetiresOn, DaysToRetirement, ResourceId
-| order by DaysToRetirement asc, ReadinessScore asc""",
-        "plan-longpole", size=1, export=True, title="Long-pole workloads - start these first",
-        grid=grid_settings(
-            {"Name": "12%", "ResourceGroup": "10%", "Region": "9%", "VmSize": "10%",
-             "VmGeneration": "8%", "RecommendedTarget": "12%", "ReadinessScore": "8%",
-             "Blockers": "14%", "RetiresOn": "9%", "DaysToRetirement": "8%"},
-            [fmt("Name", 1, formatOptions={"linkColumn": "ResourceId",
-                                           "linkTarget": "Resource",
-                                           "linkIsContextBlade": True}),
-             fmt("ReadinessScore", 8, formatOptions={"palette": "redGreen",
-                                                     "min": 0, "max": 100}),
-             date_col("RetiresOn"),
-             fmt("ResourceId", 5)],
-            filter=True,
-            labelSettings=[
-                {"columnId": "ResourceGroup", "label": "Resource group"},
-                {"columnId": "VmSize", "label": "Current size"},
-                {"columnId": "VmGeneration", "label": "Gen"},
-                {"columnId": "RecommendedTarget", "label": "Recommended target"},
-                {"columnId": "ReadinessScore", "label": "Platform score"},
-                {"columnId": "RetiresOn", "label": "Retires on"},
-                {"columnId": "DaysToRetirement", "label": "Days left"},
-                {"columnId": "ResourceId", "label": "Portal"},
-            ])))
+        "### Suggested migration approach\n\n"
+        "Start with a small non-production pilot, then group work by the change it needs. "
+        "Use the same non-production-first approach within each track before expanding to production.\n\n"
+        "| Track | Recommended approach |\n| --- | --- |\n"
+        "| 1. Pilot in non-production | Have workload owners confirm suitable non-production candidates. "
+        "Rehearse the change, application checks and rollback with a small batch. |\n"
+        "| 2. Straightforward in-place VM updates | Start with VMs that support the selected resize path. "
+        "Install or update MANA drivers where required, validate networking and any NVMe boot requirements, "
+        "then pilot the resize before rolling through production batches. |\n"
+        "| 3. VMs needing preparation or replacement | Work through ADE removal/migration, Gen1 conversion, "
+        "unsupported OS, storage or image dependencies. Use a supported conversion or replacement VM "
+        "rather than forcing an in-place resize. |\n"
+        "| 4. Service-managed compute changes | Use the owning service's workflow: for example, create or "
+        "update AKS node pools, validate workloads, drain old nodes and retire the old pool. "
+        "Do not resize service-managed backing VMs individually. |\n"
+        "| 5. Modernization opportunities | Assess SQL modernization and other application/data-platform "
+        "changes with their owners. Plan compatibility, data migration, HA/DR and cutover as a separate "
+        "project where appropriate; a SQL signal is not a decision to move to PaaS. |\n\n"
+        "**Adapt the order:** retirement deadlines, dependencies, business criticality and available "
+        "change windows take precedence. Start long-lead preparation and modernization assessments "
+        "**in parallel**, not after all simple resizes finish. Do not delay a required retirement "
+        "remediation while waiting for an optional modernization project.\n\n"
+        "**Before each production batch:** confirm the supported target/path, access and quota, "
+        "driver readiness, recoverable backups, application health checks, downtime and rollback. "
+        "Drivers alone do not make a VM ready to resize.\n\n"
+        "This is a suggested approach, **not an automatically assigned per-VM schedule**. "
+        "Confirm production status with workload owners; unknown status is not a non-production pilot. "
+        "Use **Assess** for blockers and service ownership, and **Plan** for target availability and quota.",
+        "plan-intro"))
     items.append(group_item("grp-plan", "plan", plan))
 
     # ---------------- TAB 6: About ----------------

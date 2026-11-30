@@ -61,6 +61,35 @@ remains available for historical references; new development belongs here.
 
 ## Target-selection policy: v5 first
 
+### Assess - ADE retirement & migration
+
+The dedicated **Assess > ADE retirement & migration** report finds indexed ADE
+extension and attached-disk configuration evidence across observed compute,
+independently of the lifecycle/workload filters. Modern and uncatalogued sizes
+remain in scope. It includes the **15 September 2028** retirement deadline,
+captured V6/V7 target warnings, OS-specific migration routes and an exportable
+evidence grid. Extension absence is not proof of no ADE or no historical ADE use;
+guest BitLocker/dm-crypt status and scale-set instance coverage require verification.
+
+Windows ADE is unsupported on the documented V6 temporary-disk families and V7
+and newer sizes. ADE for Linux is unsupported with NVMe. These are not blanket
+restrictions on every V5/V6 resize.
+
+The high-level runbook covers discovery/backups, destination design, OS-specific
+decryption or rebuild, clean disks/new VM, and application/recovery validation.
+There is **no in-place ADE-to-encryption-at-host conversion**: the ADE/UDE history
+flag survives decryption, snapshots and ordinary copies. Follow Microsoft's
+[migration procedure](https://learn.microsoft.com/azure/virtual-machines/disk-encryption-migrate);
+Linux ADE OS disks require a new OS disk/VM.
+
+**Host-based encryption (HBE, Azure encryption at host) + customer-managed keys
+(CMK)** provides replacement coverage for disk/cache/temp encryption without
+ADE's guest CPU/agent overhead. A Disk Encryption Set supplies CMK control for
+persistent OS/data disks and their caches; temporary disks and ephemeral OS disks
+use **platform-managed keys**, not CMK. Key management/permissions still apply,
+and this is not guest-controlled encryption or a blanket compliance-equivalence
+claim. See [encryption at host and CMK](https://learn.microsoft.com/azure/virtual-machines/disk-encryption).
+
 The planner prefers a **catalogued, non-NVMe v5 target** for retirement remediation, rather than
 defaulting directly to v6. Candidates must preserve CPU architecture, vCPU and
 memory capacity, local-disk presence/known capacity and premium-storage support. Only existing
@@ -547,8 +576,8 @@ and **35** on Gen1 VMs.
 Bands describe few (85+), moderate (60-84), substantial (35-59) or major
 (under 35) **scored platform changes**, not application migration complexity.
 The exported `ReadinessScore` field is retained for compatibility. Unknown
-prerequisites do not become passed checks at 100. Suggested migration waves
-remain platform triage suggestions requiring workload-owner approval.
+prerequisites do not become passed checks at 100. Suggested waves is a simple
+approach-based guide, not score-based scheduling or automatic per-VM assignments.
 
 ---
 
@@ -581,67 +610,38 @@ fleets.
 
 ---
 
-## How environment is determined
+## Suggested migration approach
 
-Wave 1 is the no-risk pilot, so it only accepts workloads confirmed to be
-non-production. Most fleets do not tag every VM, so environment is resolved
-through a cascade and the workbook reports which signal it used:
+**Plan > Suggested waves** is a short guide, not a tag-based classifier or
+score-ranked wave table:
 
-| Order | Signal | Notes |
-| ---: | --- | --- |
-| 1 | Resource tag | `Environment`, `Env`, `Tier`, `Stage` or `Usage`, any casing |
-| 2 | Resource group tag | Same keys on the parent resource group |
-| 3 | Subscription tag | Same keys on the subscription |
-| 4 | Dev/Test subscription offer | A Visual Studio or Enterprise Dev/Test subscription cannot host production under the Azure offer terms |
-| 5 | Naming convention | `dev`, `test`, `qa`, `uat`, `sandbox`, `staging` in the subscription or resource group name. Read only as non-production, never as production, because a name is weaker evidence than a tag |
+1. Rehearse a small, owner-confirmed **non-production pilot**.
+2. Roll out supported **in-place VM updates**, after MANA driver updates where
+   required and independent network/NVMe/path validation.
+3. Address **preparation or replacement** work such as ADE migration, Gen1
+   conversion and OS/storage/image dependencies.
+4. Use **service-managed change workflows**, such as AKS node-pool changes,
+   instead of resizing managed backing VMs individually.
+5. Assess **modernization projects**, such as SQL modernization, with workload
+   owners and a separate compatibility, data migration and recovery plan.
 
-Values are normalised, so `non-prod`, `non_prod` and `nonprod` read alike.
+Non-production comes first within each track. Owners confirm production status;
+unknown status is not a pilot candidate. Deadlines, dependencies, criticality and
+change windows can alter the order. Start long-lead preparation and modernization
+assessment in parallel; do not postpone required retirement remediation for an
+optional modernization project. Each production batch still needs validated
+drivers, target access/quota, backups, application checks, downtime and rollback.
 
-**Anything the cascade cannot resolve is sequenced as production.** Guessing the
-other way puts a production VM into a wave described as carrying no
-business risk.
-
-If a fleet has no environment signal at all, every low-complexity workload lands
-in wave 2 and wave 1 is empty - which is the correct outcome, not a bug. One
-`Environment` tag per resource group resolves the whole estate through step 2.
-
-The **Environment** and **Signal** columns on the wave table show the verdict and
-its source, so the classification is auditable rather than implicit.
-
-### Worked example
-
-A four-VM demo fleet where the resource group carries `Environment=Development`
-and two VMs carry their own tag:
-
-| VM | Own tag | Resolved | Signal |
-| --- | --- | --- | --- |
-| `legacy-ds2-gen2` | `Environment: Production` | Production | Resource tag |
-| `legacy-d2s-v3` | `Environment: non-prod` | Non-production | Resource tag |
-| `legacy-ds1-gen1` | *none* | Non-production | Resource group tag |
-| `legacy-vmss-ds2v2` | *none* | Non-production | Resource group tag |
-
-A resource tag always beats the group it sits in, and the two untagged VMs
-inherit the group rather than falling through to *Unverified*.
-
-### Why not just search the tags
-
-An earlier version tested `tostring(Tags) has 'prod'`. That is wrong in both
-directions, because KQL `has` matches whole terms:
-
-| Tag | Old verdict | Why |
-| --- | --- | --- |
-| `Environment: Production` | Non-production | `"Production"` is not the term `"prod"` |
-| `Environment: non-prod` | Production | tokenises to `[non, prod]` |
-| `Product: prod-catalog` | Production | matched an unrelated tag |
-
-The first row is the dangerous one: a production VM sequenced into wave 1.
+This view no longer infers environment from tags, subscription offers or names,
+recommends tagging conventions, or presents score-derived waves/long-pole lists
+and a retirement-quarter chart. Fleet evidence remains in Inventory and Assess.
 
 ---
 
 ## The queries
 
 Every Azure Resource Graph query the workbook runs is documented verbatim in
-[`docs/QUERIES.md`](docs/QUERIES.md) - 35 read-only ARG queries alongside native ARM inspectors, with the shared base
+[`docs/QUERIES.md`](docs/QUERIES.md) - 33 read-only ARG queries alongside native ARM inspectors, with the shared base
 pipeline shown once and each per-tab tail alongside it. Nothing is hidden: you
 can audit exactly what executes against your tenant before you deploy.
 

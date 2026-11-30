@@ -128,7 +128,7 @@ class WorkbookDeploymentTests(unittest.TestCase):
     def test_workflow_report_selectors_are_independent_and_stage_scoped(self):
         expected = {
             "inventory": ("InventoryView", ["overview", "impacted", "reservations", "discovery", "coverage"]),
-            "assess": ("AssessView", ["paths", "routes", "prereq", "sql"]),
+            "assess": ("AssessView", ["paths", "ade", "routes", "prereq", "sql"]),
             "planning": ("PlanView", ["availability", "quota", "mapping", "alternatives", "plan"]),
         }
         parameters = {p["name"]: p for p in find_item(self.workbook, "parameters")["content"]["parameters"]}
@@ -251,7 +251,7 @@ class WorkbookDeploymentTests(unittest.TestCase):
         original = builder.base_query(sku_map, regions, region_ids)
         queries = []
         walk(self.workbook, queries)
-        self.assertEqual(len(queries), 35)
+        self.assertEqual(len(queries), 33)
         for name, query in queries:
             expanded = builder.expand_lookups(query, self.workbook)
             if name.startswith("reservation-"):
@@ -262,7 +262,7 @@ class WorkbookDeploymentTests(unittest.TestCase):
             elif name == "eligibility-fit":
                 self.assertTrue(expanded.startswith(builder.expand_lookups(
                     builder.compute_evidence_query(filter_workload=False), self.workbook)))
-            elif name == "routes-evidence":
+            elif name in ("routes-evidence", "ade-grid"):
                 self.assertTrue(expanded.startswith(builder.expand_lookups(
                     builder.compute_evidence_query(filter_workload=False), self.workbook)))
             elif name == "target-alternatives":
@@ -479,7 +479,19 @@ class WorkbookDeploymentTests(unittest.TestCase):
         self.assertIn("MigrationApproval = 'Not assessed", query)
         self.assertIn("Few scored platform changes - validation required", query)
         self.assertNotIn("Low - in-place resize", query)
-        self.assertNotIn("low risk", dict(queries)["plan-waves"])
+        plan = find_item(self.workbook, "grp-plan")["content"]["items"]
+        self.assertEqual([item["name"] for item in plan], ["plan-intro"])
+        self.assertTrue(all(item["type"] == 1 for item in plan))
+        guide = plan[0]["content"]["json"]
+        for phrase in ("Pilot in non-production", "in-place VM updates", "MANA drivers",
+                       "Service-managed compute", "AKS node pools", "SQL modernization",
+                       "**in parallel**", "retirement deadlines", "unknown status",
+                       "not an automatically assigned per-VM schedule", "rollback"):
+            self.assertIn(phrase, guide)
+        for phrase in ("tag", "ReadinessScore", "Naming convention", "no-risk"):
+            self.assertNotIn(phrase, guide)
+        self.assertLessEqual(len(guide.split()), 400)
+        self.assertTrue({"plan-waves", "plan-longpole", "plan-burndown"}.isdisjoint(dict(queries)))
 
     def test_series_ri_cutoff_never_claims_customer_expiry_or_billing(self):
         queries = []

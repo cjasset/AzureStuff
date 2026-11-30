@@ -17,6 +17,9 @@ DOCS = os.path.join(ROOT, "docs")
 
 # Human descriptions keyed by the workbook item name.
 DESCRIPTIONS = {
+    "ade-grid": ("ADE retirement", "Independent ADE extension/attached-disk evidence across observed compute, "
+                  "including modern and uncatalogued SKUs. OS-specific routes and captured V6/V7 warnings; "
+                  "guest encryption state, historical ADE use and scale-set instance coverage remain unverified."),
     "discovery-compute": ("Workload discovery", "Compute ownership and resource evidence; NIC/disk visibility, "
                           "SQL/SAP signals, service-specific migration methods and conservative OS hints. "
                           "Flexible member details are not additive to model capacity."),
@@ -73,11 +76,6 @@ DESCRIPTIONS = {
                    "spec deltas, pricing-update flag and Reserved Instance status."),
     "pre-grid": ("Prerequisites", "Prerequisites this fleet actually triggers, ranked "
                  "Blocking / Validate / Plan, with the affected resource count."),
-    "plan-waves": ("Migration plan", "Suggested migration waves derived from readiness "
-                   "score and production tagging."),
-    "plan-burndown": ("Migration plan", "Instances to migrate by retirement quarter."),
-    "plan-longpole": ("Migration plan", "Resources scoring below 60 - the workloads "
-                      "with the longest lead time."),
     "about-coverage": ("About", "How many resources matched the lifecycle catalogue, "
                        "by lifecycle stage."),
     "about-allsizes": ("About", "Every VM size in scope with explicit mapped/unassessed classification. "
@@ -93,6 +91,7 @@ WORKFLOW_SECTIONS = {
     "Upgrade paths": "Assess - V5 and V6 paths",
     "Prerequisites": "Assess - Required actions",
     "SQL modernization": "Assess - SQL opportunities",
+    "ADE retirement": "Assess - ADE retirement and migration",
     "Capacity / quota": "Plan - Capacity and quota",
     "Target mapping": "Plan - Target specifications",
     "Migration plan": "Plan - Suggested waves",
