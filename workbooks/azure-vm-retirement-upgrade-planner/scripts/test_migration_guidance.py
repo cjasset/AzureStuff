@@ -28,6 +28,55 @@ class GuidedMigrationTests(unittest.TestCase):
                 self.assertIn("self-contained: deploy exactly one workbook resource",
                               self_containment_problems(self.workbook, broken))
 
+    def test_every_report_explains_purpose_and_customer_action(self):
+        intros = {
+            "overview": "ov-score-key", "impacted": "imp-intro",
+            "reservations": "reservation-intro", "discovery": "discovery-intro",
+            "coverage": "coverage-intro", "paths": "paths-intro", "ade": "ade-intro",
+            "routes": "routes-intro", "prereq": "pre-intro", "sql": "sql-intro",
+            "availability": "eligibility-intro", "quota": "quota-intro",
+            "mapping": "map-intro", "alternatives": "alternatives-intro", "plan": "plan-intro",
+        }
+        reports = {report for _, options in builder.WORKFLOW_REPORTS.values()
+                   for _, report in options}
+        self.assertEqual(set(intros), reports)
+        for report, intro in intros.items():
+            with self.subTest(report=report):
+                group = self.items["grp-" + report]
+                text = next(item for item in walk_items(group["content"]["items"])
+                            if item["name"] == intro)["content"]["json"]
+                self.assertIn("**Purpose:**", text)
+                self.assertIn("**What to do:**", text)
+        for stage in builder.WORKFLOW_GUIDANCE:
+            text = self.items[f"workflow-guide-{stage}"]["content"]["json"]
+            self.assertIn("**Goal:**", text)
+            self.assertIn("**What to do:**", text)
+            self.assertIn("**Outcome / interpretation:**", text)
+
+    def test_availability_quota_and_workload_guidance_separates_decisions(self):
+        access = self.items["eligibility-intro"]["content"]["json"]
+        for phrase in ("Subscription-specific restrictions", "does not check every subscription",
+                       "selected subscription", "not a quota", "physical-capacity", "repeat"):
+            self.assertIn(phrase, access)
+        quota = self.items["quota-intro"]["content"]["json"]
+        for phrase in ("total regional vCPU quota", "target-family vCPU quota",
+                       "approval lead time", "zero Delta", "not transferable quota",
+                       "service-specific quotas", "Quota groups are not assessed"):
+            self.assertIn(phrase, quota)
+        discovery = self.items["discovery-intro"]["content"]["json"]
+        for phrase in ("owning service", "AKS node pools", "Databricks clusters",
+                       "AVD session hosts", "Batch pools", "Do not edit managed backing"):
+            self.assertIn(phrase, discovery)
+
+    def test_nested_inspectors_explain_how_to_use_their_tables(self):
+        for generation in (5, 6, 7):
+            text = self.items[f"path-v{generation}-intro"]["content"]["json"]
+            self.assertIn("**Purpose:**", text)
+            self.assertIn("**What to do:**", text)
+            self.assertIn("All 22 checks", text)
+        for intro in ("eligibility-fit-intro", "discovery-service-intro", "advisor-intro"):
+            self.assertIn("**Use this table**", self.items[intro]["content"]["json"])
+
     def test_dependency_guard_rejects_law_remote_lookups_and_external_merges(self):
         for replacement in (
             {"queryType": 0, "query": "CustomMigration_CL | count"},

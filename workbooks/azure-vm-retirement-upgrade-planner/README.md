@@ -126,7 +126,24 @@ Gen1 VMs, one Gen2 VM and one v3 end-of-life VM.</sub>
 
 The default landing page is **Start here**. Follow the numbered stages, or jump
 directly to a stage and use its report selector. Each stage explains its goal,
-actions, interpretation, checkpoint and next step. Report selections are
+actions, interpretation, checkpoint and next step.
+Each report also starts with **Purpose** and **What to do** guidance:
+use it to understand the table, take the next action and avoid mistaking a planning
+signal for migration approval.
+
+- **Live target availability:** select a placement row to inspect applicable SKU
+  access restrictions for that subscription/region/zone/target. Some subscriptions
+  can be restricted even when others can use the size. Repeat for each planned
+  placement; a green access result does not confirm quota or physical capacity.
+- **Capacity & quota:** choose the matching target scenario and migration approach.
+  Sufficient regional and target-family vCPU quota is required in each destination
+  subscription/region. Use shortfall details to request increases before migration;
+  include overlap/surge and service-specific quota separately.
+- **Workloads & owners:** confirm the owning service before choosing an operation.
+  AKS, Databricks, AVD and Batch migrations depend on their supported pool/cluster/
+  session-host workflows, not an arbitrary resize of managed backing VMs.
+
+Report selections are
 independent, so returning to a stage retains its current report during the session.
 The workflow uses a new navigation parameter, rather than reusing legacy
 `SelectedTab` report values that could otherwise hide every stage after an upgrade.

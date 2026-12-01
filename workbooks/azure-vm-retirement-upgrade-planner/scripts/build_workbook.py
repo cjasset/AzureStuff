@@ -932,18 +932,17 @@ def quota_planning_items(base, regions, families):
     return [
         text_item(
             "## Capacity & quota\n\n"
-            "Retirement/EOL migration quota estimates.\n\n"
-            "**Current cores** = source quota-vCPUs, including deallocated inventory; "
-            "**Target cores** = target quota-vCPUs; **Delta** = target minus current, not the quota request.\n\n"
+            "**Purpose:** estimate migration demand and quota shortfalls.\n\n"
+            "**What to do:** choose scope, scenario and approach. Ensure sufficient total regional vCPU quota "
+            "and target-family vCPU quota per destination subscription/region. Open **Quota checks and shortfalls**, "
+            "request increases in Azure Quotas and allow approval lead time.\n\n"
             "**In-place (default):** resize existing VMs. Regional quota models positive core growth; "
             "a different target family still needs full target-family cores. Unverified sources get no core credit; "
             "this model does not confirm that resizing is supported.\n\n"
-            "**Side-by-side:** deploy replacements while keeping sources allocated; quota must cover both fleets.\n\n"
-            "**Conservative:** full target cores for deallocated/unknown sources. **Red:** insufficient quota. **Amber:** missing quota/target data. "
-            "**Green:** quota only, not physical capacity or migration approval. Missing targets stay Unknown; "
-            "spare quota elsewhere cannot cancel a shortfall.\n\n"
-            "Independent of Live target availability. **Quota groups are not assessed.** "
-            "**Show detail** opens breakdowns, shortfalls, tenant headroom or the key.",
+            "**Side-by-side:** replacements keeping sources allocated; cover both fleets.\n\n"
+            "**Red:** shortfall. **Amber:** missing evidence. **Green:** quota only, not capacity/approval. "
+            "Even zero Delta needs checks. Tenant headroom is not transferable quota. Plan service-specific quotas/"
+            "surge separately. **Quota groups are not assessed.** Use **Show detail** for breakdowns and assumptions.",
             "quota-intro"),
         {"type": 9, "name": "quota-parameters", "content": {
             "version": "KqlParameterItem/1.0", "style": "pills",
@@ -1229,6 +1228,9 @@ def workflow_layout(items):
         item for item in reports["about"]["content"]["items"] if item.get("type") != 3]
     reports["coverage"] = group_item("grp-coverage", "coverage", [
         text_item("### Check what was not assessed\n\n"
+                  "**Purpose:** identify inventory the captured catalogue cannot assess.\n\n"
+                  "**What to do:** reconcile the coverage summary with the all-sizes grid, export "
+                  "unmapped sizes for manual lifecycle/target research, then review Advisor candidates below.\n\n"
                   "Sizes absent from the captured catalogue are **unassessed**, not approved or "
                   "necessarily retiring. Assign an owner to research their lifecycle and target path. "
                   "The all-sizes grid includes optional sizes independently of the lifecycle filter.",
@@ -1578,7 +1580,12 @@ def upgrade_path_panel(generation, lookups):
         "content": {
             "version": "NotebookGroup/1.0", "groupType": "editable",
             "items": [
-                text_item(f"### V{generation} upgrade path\n\n{guidance}", f"path-v{generation}-intro"),
+                text_item(f"### V{generation} upgrade path\n\n"
+                          f"**Purpose:** compare each affected resource with its captured V{generation} candidate.\n\n"
+                          "**What to do:** open **All 22 checks**, resolve Not met items and obtain evidence "
+                          "for Unknown checks. Record the chosen target outside the workbook, then check "
+                          "its live SKU access and quota in Plan. A candidate is not an approved resize.\n\n"
+                          + guidance, f"path-v{generation}-intro"),
                 arg_query(
                     query, f"path-v{generation}-grid", size=1, export=True,
                     title=f"V{generation} targets - select All 22 checks for per-VM details",
@@ -1654,7 +1661,14 @@ def discovery_items():
         parameters,
         text_item(
             "## Workload ownership and observed evidence\n\n"
-            "Identify the owning service before choosing a resize or rebuild workflow. "
+            "**Purpose:** identify the owning workload/service and the supported migration workflow.\n\n"
+            "**What to do:** review **Workload**, **MigrationMethod** and ownership evidence, confirm "
+            "the association with the service/application owner, then use **Assess > Routes & gates** "
+            "and **Migrate & validate**. For PaaS/service-managed compute, the upgrade process often "
+            "depends on the owning service (for example AKS node pools, Databricks clusters, AVD session "
+            "hosts or Batch pools), not a direct backing-VM resize. Confirm that service supports the "
+            "target, and plan drain/replacement, autoscale and surge capacity. Do not edit managed backing "
+            "VMs outside the service's supported workflow.\n\n"
             "**No application complexity or migration approval is inferred from a platform score.** "
             "Owner associations, SQL registrations and SAP hints are discovery evidence, not proof "
             "of running software, healthy HA, stateless nodes or vendor certification. Use the "
@@ -1708,7 +1722,9 @@ def discovery_items():
             "These registrations remain visible without observable backing VMs. Counts are not "
             "additive to compute inventory. A service's location need not be its VM location. "
             "AVD host-pool type is shown here; SQL groups do not prove active Always On membership. "
-            "Serverless/terminated Databricks compute and guest application roles are not enumerated.",
+            "Serverless/terminated Databricks compute and guest application roles are not enumerated. "
+            "**Use this table** to find service owners and cross-check compute/pool associations; "
+            "open the owning service to confirm its configuration. Select a Batch account for live pools below.",
             "discovery-service-intro"),
         services,
         text_item(
@@ -1915,18 +1931,20 @@ def eligibility_items(base):
     return [
         text_item(
             "## Live target availability\n\n"
-            "**Select a subscription / region / zone / target SKU combination.** "
-            "Reselect after changing the path.\n\n"
-            "**Loading:** access results may take a few seconds; wait before retrying an initial "
-            "**Unknown**. Persistent Unknown is not a pass.\n\n"
-            "**Green - Not restricted:** no applicable access restriction. "
-            "**Red - Restricted:** follow the support/quota action. "
-            "**Amber - Unknown:** missing, failed or unadvertised evidence; never a pass. "
-            "Empty results are not a pass.\n\n"
+            "**Purpose:** check live Compute SKU access restrictions for one placement.\n\n"
+            "**What to do:** choose the path, select a placement row, "
+            "review **SKU access**, **Reason** and **NextStep**. Reselect after path changes; "
+            "repeat for each planned placement.\n\n"
+            "**Subscription-specific restrictions:** a SKU can be advertised but restricted for some "
+            "subscriptions. This checks applicable restrictions for the **selected subscription**, target, "
+            "region/zone; it does not check every subscription at once.\n\n"
+            "**Loading:** access results may take a few seconds; wait before retrying. "
+            "Persistent Unknown is not a pass.\n\n"
+            "**Green - Not restricted:** no applicable restriction. **Red - Restricted:** follow the "
+            "support/quota action. **Amber - Unknown:** check permissions/evidence. Empty results never pass.\n\n"
             "**Green is SKU access only**, not a quota, Azure Policy, physical-capacity or migration approval. "
-            "**Result detail** shows capabilities, the key or raw evidence.\n\n"
-            "**Next:** **Plan > Capacity & quota**, with the matching scenario. "
-            "This placement selection does not filter fleet quota demand or change recommendations.",
+            "**Result detail** opens capabilities/key/evidence. Recheck before deployment.\n\n"
+            "**Next:** **Capacity & quota**, matching scenario. Selection does not filter fleet quota demand.",
             "eligibility-intro"),
         {"type": 9, "name": "eligibility-parameters", "content": {
             "version": "KqlParameterItem/1.0", "style": "pills", "parameters": [{
@@ -1975,6 +1993,9 @@ def eligibility_items(base):
               "content": {"version": "NotebookGroup/1.0", "groupType": "editable", "items": [
              text_item(
                  "### Per-resource target capability details\n\n"
+                 "**Use this table** to compare attached/model disk and NIC counts with the selected "
+                 "target's live limits. Open **Details**, investigate failed/unknown checks, and validate "
+                 "measured workload I/O/network demand separately before accepting the target.\n\n"
                  "Attached/model counts are not guest measurements; VMSS instance visibility stays Unknown. "
                  "Disk totals require complete indexed disk evidence: **ceilings, not observed demand**. "
                  "Cached/uncached limits are **not additive**. Quota uses `vCPUs`, not constrained "
@@ -2024,6 +2045,10 @@ def reservation_items():
     return [
         text_item(
             "## Purchased reservation exposure\n\n"
+            "**Purpose:** find purchased VM reservations that may need commercial planning alongside migration.\n\n"
+            "**What to do:** browse all pages, open **Details**, and review active terms, expiry/renewal "
+            "and scope with your reservation/billing owner before changing sizes. Confirm benefit matching "
+            "and any exchange/refund options separately; do not cancel a reservation from this signal alone.\n\n"
             "Actual reservation records visible to you in the **current tenant**, not inferred from VMs. "
             "This scope is independent of the VM subscription/lifecycle filters and includes records "
             "without a deployed VM. **Reservation access is separate from subscription Reader access**; "
@@ -2212,6 +2237,10 @@ def build(data):
     items.append(group_item("grp-ade", "ade", [
         text_item(
             "## ADE retirement & migration\n\n"
+            "**Purpose:** find observed ADE evidence and plan its separate encryption migration.\n\n"
+            "**What to do:** open **Details**, confirm actual guest encryption and ownership, and use "
+            "the high-level migration steps below to create an OS-specific runbook. Do not treat removing "
+            "the extension or decrypting a disk as completing the move to encryption at host.\n\n"
             "**Azure Disk Encryption (ADE) retires 15 September 2028.** Microsoft warns that "
             "ADE-encrypted disks will fail to unlock after VM reboots after retirement. "
             "Plan migration for affected VMs and retained backups before that date.\n\n"
@@ -2280,6 +2309,10 @@ def build(data):
 
     items.append(group_item("grp-routes", "routes", [
         text_item("## Choose the supported operation, not just a target SKU\n\n"
+                  "**Purpose:** identify ownership and configuration dependencies that determine the migration method.\n\n"
+                  "**What to do:** use **MigrationMethod** as a starting point, open **Details**, then select "
+                  "a route and review its gates below with the workload owner. Use service-supported pool/"
+                  "cluster/host operations for managed compute, not a direct backing-VM resize.\n\n"
                   "Review **Details** for observed ADE, suspected appliance, placement and ownership "
                   "signals. Missing evidence is Unknown, not cleared. Guest OS/encryption and vendor "
                   "certification require customer confirmation. The global lifecycle display filter "
@@ -2309,6 +2342,10 @@ def build(data):
     ]))
     items.append(group_item("grp-alternatives", "alternatives", [
         text_item("## Small compatible target shortlist\n\n"
+                  "**Purpose:** compare a small set of captured alternatives when the preferred target is unsuitable.\n\n"
+                  "**What to do:** open **Details**, compare the tradeoffs with workload requirements, and "
+                  "record your chosen candidate. Reassess its prerequisites, live access and quota; choosing "
+                  "a row here does not change recommendations or the quota scenario elsewhere.\n\n"
                   "Up to two closest captured candidates per generation plus that generation's "
                   "preferred path, not every possible Azure size. The **default remains V5-first**. "
                   "Select Details for architecture versus CPU vendor, quota versus effective CPUs, "
@@ -2336,6 +2373,10 @@ def build(data):
     items.append(group_item("grp-paths", "paths", [
         text_item(
             "## Compare upgrade paths\n\n"
+            "**Purpose:** compare target-generation choices and the evidence still needed for each resource.\n\n"
+            "**What to do:** start with V5, compare V6/V7 where useful, and open **All 22 checks** in "
+            "each relevant grid. Resolve Not met items and assign validation for Unknown items. "
+            "Agree a target and supported migration method with the workload owner before planning capacity.\n\n"
             "The same retiring resources are assessed against **independent V5, V6 and V7 targets**. "
             "No suitable catalogue match means manual selection, not a fallback to another generation. "
             "These panels distinguish observed configuration from prerequisites and **unverified guest readiness**. "
@@ -2358,7 +2399,13 @@ def build(data):
     # ---------------- TAB 1: Overview ----------------
     ov = []
     ov.append(text_item(
-        "### Platform score and scored platform changes\n\n"
+        "### Fleet overview and platform score\n\n"
+        "**Purpose:** summarize affected resources, instance counts, deadlines and scored platform differences "
+        "for the selected fleet scope.\n\n"
+        "**What to do:** use the distributions and top affected sizes to prioritize investigation, not "
+        "approve migrations. Resources count VM/scale-set records; Instances reflects model capacity, "
+        "including zero-instance pools. Open **Retirement & pricing** for resource-level action, "
+        "**Workloads & owners** for service ownership and **Catalogue coverage** for unassessed sizes.\n\n"
         "**Platform score** starts at 100, subtracts the selected target's scored platform "
         "penalties and stops at 0. Higher means fewer **scored platform differences**, not "
         "a count of checks passed, application complexity or probability of migration success. "
@@ -2527,6 +2574,10 @@ def build(data):
     imp = []
     imp.append(text_item(
         "### VM retirement / end of life\n"
+        "**Purpose:** build a resource-level retirement remediation list, separate from pricing exposure below.\n\n"
+        "**What to do:** filter/export the list, confirm deadlines and owners, then review each proposed "
+        "target in **Assess > V5 / V6 / V7 paths**. Open a resource's Azure blade through its name. "
+        "Confirm a service-supported method before changing managed compute.\n\n"
         "Every VM and scale set whose current size carries an announced retirement or "
         "end-of-life status. **Platform score** is 0-100 for scored configuration differences, "
         "not application readiness. **100 is not migration approval.** The listed checks are "
@@ -2583,6 +2634,9 @@ def build(data):
             ])))
     imp.append(text_item(
         "### Potential regional price exposure\n\n"
+        "**Purpose:** identify regional pricing discussion candidates, not additional retiring resources.\n\n"
+        "**What to do:** filter/export the table and ask your billing owner to verify the notification, "
+        "exclusions and applicable agreement rates before estimating cost or deciding whether to move regions.\n\n"
         "This is **independent of retirement** and the Lifecycle status filter: modern VMs "
         "can appear here even when they are not retiring. A resource can appear in both sections. "
         "The retirement summary tiles remain retirement-only.\n\n"
@@ -2621,6 +2675,10 @@ def build(data):
 
     sql = [text_item(
         "## SQL modernization opportunities on retiring VMs\n\n"
+        "**Purpose:** identify SQL assessment candidates while remediating VM retirement.\n\n"
+        "**What to do:** export the candidate list to the database/application owners, confirm actual "
+        "SQL use and dependencies, then choose a separate modernization assessment or a supported VM "
+        "upgrade. Do not delay required VM retirement remediation for an optional PaaS migration.\n\n"
         "These **retiring/end-of-life VMs** have SQL VM registration evidence, a SQL IaaS Agent "
         "extension with publisher **Microsoft.SqlServer.Management** and handler **SqlIaaSAgent**, "
         "or both. VM names and SQL-looking images alone are not evidence. Each VM appears once; "
@@ -2663,8 +2721,13 @@ def build(data):
     mapping = []
     mapping.append(text_item(
         "### Recommended target mapping\n"
-        "One row per affected size in your fleet. **Recommended target** is the default "
-        "same-or-better replacement. **Memory-preserving target** is the alternative when "
+        "**Purpose:** compare captured source/target specifications, one row per affected size in your fleet.\n\n"
+        "**What to do:** compare CPU, RAM, local storage and series notes with workload requirements; "
+        "review alternate targets below if needed. Then use **Assess** for per-resource prerequisites and "
+        "**Plan > Live target availability** and **Capacity & quota** for deployment constraints. "
+        "This table is a catalogue comparison, not live eligibility or a utilization-based recommendation.\n\n"
+        "**Recommended target** is the default capability-preserving candidate, subject to the stated "
+        "catalogue limitations. **Memory-preserving target** is the alternative when "
         "the default reduces RAM. Always right-size against 30-90 days of real utilisation "
         "rather than the current nameplate.",
         "map-intro"))
@@ -2758,6 +2821,11 @@ def build(data):
     pre = []
     pre.append(text_item(
         "### Prerequisites and architecture work\n"
+        "**Purpose:** summarize prerequisite categories triggered by the default V5-first fleet assessment.\n\n"
+        "**What to do:** use **What to do**, **Why** and **How** to build a remediation backlog; click "
+        "a prerequisite for guidance. Counts overlap across rows, so do not sum them as unique resources. "
+        "Use **V5 / V6 / V7 paths > All 22 checks** to identify individual resources and reassess a "
+        "different target. This is not a completion tracker or an exhaustive guest/application checklist.\n\n"
         "Some size transitions are a simple resize. Others require work **before** the "
         "resize can succeed - converting a Gen1 VM to Gen2, validating NVMe and MANA driver "
         "support in the OS image, or removing a dependency on the local temp disk. Each row "
@@ -2811,6 +2879,10 @@ def build(data):
     plan = []
     plan.append(text_item(
         "### Suggested migration approach\n\n"
+        "**Purpose:** provide a simple sequencing guide, not an automatically assigned migration schedule.\n\n"
+        "**What to do:** adapt the tracks below into your own owner-approved plan using assessed paths, "
+        "dependencies, deadlines and change windows. The workbook does not infer non-production status "
+        "or track wave completion.\n\n"
         "Start with a small non-production pilot, then group work by the change it needs. "
         "Use the same non-production-first approach within each track before expanding to production.\n\n"
         "| Track | Recommended approach |\n| --- | --- |\n"
@@ -3000,6 +3072,8 @@ def build(data):
                     if item.get("name") == "grp-coverage")
     coverage["content"]["items"].extend([
         text_item("### Reconcile native Advisor evidence\n\n"
+                  "**Use this table** to cross-check Advisor candidates against your inventory, investigate "
+                  "differences and confirm notices in Service Health. Assign an owner to unresolved findings.\n\n"
                   "Read-only, built-in `AdvisorResources`: retirement-text candidates associated "
                   "with Compute resources, not an authoritative or exhaustive VM-size retirement "
                   "feed. Includes other Compute retirement recommendations for owner review. "
