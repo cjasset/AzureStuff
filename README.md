@@ -4,6 +4,7 @@ Collection of projects and examples related to Azure.
 
 ## Workbooks
 
+- [Azure VM Capacity Checker](workbooks/azure-vm-capacity-checker/README.md): self-contained subscription zone mappings, VM SKU access restrictions, color-coded quota headroom and explicit Spot placement checks. Deploys one workbook with no supporting services.
 - [Azure VM Retirement & Upgrade Planner](workbooks/azure-vm-retirement-upgrade-planner/README.md): self-contained guided inventory, compatibility assessment, target availability, quota and migration planning. Originally based on Krishna Sunkavalli's VM retirement workbook; original MIT license and source history retained.
 
 ## Policies

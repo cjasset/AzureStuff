@@ -1,0 +1,2158 @@
+{
+  "version": "Notebook/1.0",
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json",
+  "items": [
+    {
+      "type": 1,
+      "name": "intro",
+      "content": {
+        "json": "# Azure VM Capacity Checker\n\nExplore subscription-specific **zone mappings, SKU access, quota and placement likelihood** without deploying VMs. These are separate signals, not a combined deployment approval.\n\n**Start:** choose a tab. Zone mappings has an independent subscription/region scope; SKU, quota and placement checks remain single-subscription. No mapping grid is rendered on opening. Spot scoring requires an explicit check; refreshing active results may repeat the captured request."
+      }
+    },
+    {
+      "type": 9,
+      "name": "view-selection",
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "style": "pills",
+        "parameters": [
+          {
+            "id": "0879efa0-e28b-51ec-b523-9b407ff6c8e5",
+            "version": "KqlParameterItem/1.0",
+            "name": "View",
+            "type": 1,
+            "value": "start",
+            "isHiddenWhenLocked": true
+          },
+          {
+            "id": "05c021ba-8f7a-556d-a8d9-2cda80e7f0d1",
+            "version": "KqlParameterItem/1.0",
+            "name": "SpotRequest",
+            "type": 1,
+            "value": "",
+            "isHiddenWhenLocked": true,
+            "isGlobal": true
+          }
+        ]
+      }
+    },
+    {
+      "type": 11,
+      "name": "tabs",
+      "content": {
+        "version": "LinkItem/1.0",
+        "style": "tabs",
+        "links": [
+          {
+            "id": "37f6602c-822a-5645-bd0a-d4eda7434bad",
+            "cellValue": "View",
+            "linkTarget": "parameter",
+            "linkLabel": "Start",
+            "subTarget": "start",
+            "preText": "",
+            "style": "link"
+          },
+          {
+            "id": "4dad7961-212c-5738-aa7f-6c9726f9ce54",
+            "cellValue": "View",
+            "linkTarget": "parameter",
+            "linkLabel": "Zone mappings",
+            "subTarget": "zones",
+            "preText": "",
+            "style": "link"
+          },
+          {
+            "id": "f3fc1323-3b25-53f8-ba90-90041f0a435a",
+            "cellValue": "View",
+            "linkTarget": "parameter",
+            "linkLabel": "SKU, quota & placement",
+            "subTarget": "checks",
+            "preText": "",
+            "style": "link"
+          }
+        ]
+      }
+    },
+    {
+      "type": 12,
+      "name": "zone-view",
+      "conditionalVisibility": {
+        "parameterName": "View",
+        "comparison": "isEqualTo",
+        "value": "zones"
+      },
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 9,
+            "name": "zone-subscription-selector",
+            "content": {
+              "version": "KqlParameterItem/1.0",
+              "style": "pills",
+              "parameters": [
+                {
+                  "id": "b625fe1a-316c-59f6-9df7-b726d64bb969",
+                  "version": "KqlParameterItem/1.0",
+                  "name": "ZoneSubscriptions",
+                  "type": 6,
+                  "value": [],
+                  "label": "Subscriptions (one, several, or All)",
+                  "isRequired": true,
+                  "multiSelect": true,
+                  "typeSettings": {
+                    "additionalResourceOptions": [
+                      "value::all"
+                    ],
+                    "showDefault": false
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "type": 12,
+            "name": "zone-subscriptions-selected",
+            "conditionalVisibility": {
+              "parameterName": "ZoneSubscriptions",
+              "comparison": "isNotEqualTo",
+              "value": ""
+            },
+            "content": {
+              "version": "NotebookGroup/1.0",
+              "groupType": "editable",
+              "items": [
+                {
+                  "type": 9,
+                  "name": "zone-anchor",
+                  "content": {
+                    "version": "KqlParameterItem/1.0",
+                    "style": "pills",
+                    "parameters": [
+                      {
+                        "id": "80873256-d7d1-5615-a271-6ed471d5d976",
+                        "version": "KqlParameterItem/1.0",
+                        "name": "ZoneAnchor",
+                        "type": 1,
+                        "value": "",
+                        "isHiddenWhenLocked": true,
+                        "query": "resourcecontainers\n| where type =~ 'microsoft.resources/subscriptions'\n| top 1 by subscriptionId asc\n| project value=subscriptionId",
+                        "queryType": 1,
+                        "resourceType": "microsoft.resourcegraph/resources",
+                        "crossComponentResources": [
+                          "{ZoneSubscriptions}"
+                        ],
+                        "timeContext": {
+                          "durationMs": 0
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "type": 12,
+                  "name": "zone-anchor-ready",
+                  "conditionalVisibility": {
+                    "parameterName": "ZoneAnchor",
+                    "comparison": "isNotEqualTo",
+                    "value": ""
+                  },
+                  "content": {
+                    "version": "NotebookGroup/1.0",
+                    "groupType": "editable",
+                    "items": [
+                      {
+                        "type": 9,
+                        "name": "zone-region-selector",
+                        "content": {
+                          "version": "KqlParameterItem/1.0",
+                          "style": "pills",
+                          "parameters": [
+                            {
+                              "id": "28fb02fb-e159-5da3-8d7c-4590aba41fd8",
+                              "version": "KqlParameterItem/1.0",
+                              "name": "ZoneRegion",
+                              "type": 2,
+                              "value": "",
+                              "label": "Mapping region",
+                              "isRequired": true,
+                              "multiSelect": false,
+                              "queryType": 12,
+                              "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{ZoneAnchor}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value\", \"columns\": [{\"columnid\": \"value\", \"path\": \"$.name\"}, {\"columnid\": \"label\", \"path\": \"$.displayName\"}]}}]}",
+                              "typeSettings": {
+                                "additionalResourceOptions": [],
+                                "showDefault": false
+                              },
+                              "timeContext": {
+                                "durationMs": 0
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "type": 12,
+                        "name": "zone-region-selected",
+                        "conditionalVisibility": {
+                          "parameterName": "ZoneRegion",
+                          "comparison": "isNotEqualTo",
+                          "value": ""
+                        },
+                        "content": {
+                          "version": "NotebookGroup/1.0",
+                          "groupType": "editable",
+                          "items": [
+                            {
+                              "type": 9,
+                              "name": "zone-batch-selector",
+                              "content": {
+                                "version": "KqlParameterItem/1.0",
+                                "style": "pills",
+                                "parameters": [
+                                  {
+                                    "id": "1145be59-70e2-59d3-924b-5e5f9b5b846c",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZonePage",
+                                    "type": 2,
+                                    "value": "0",
+                                    "label": "Subscription batch (up to 20)",
+                                    "isRequired": true,
+                                    "multiSelect": false,
+                                    "query": "resourcecontainers\n| where type =~ 'microsoft.resources/subscriptions'\n| summarize Total=count()\n| where Total > 0\n| extend PageCount=iff(Total > 20000, 1, toint(ceiling(Total / 20.0)))\n| mv-expand Page=range(0, PageCount-1, 1) limit 1000\n| extend Page=tolong(Page)\n| order by Page asc\n| project value=iff(Total > 20000, '-1', tostring(Page)),\n    label=iff(Total > 20000, 'Scope too large - select fewer subscriptions',\n        strcat('Subscriptions ', tolong(Page)*20+1, '-',\n            min_of((tolong(Page)+1)*20, Total), ' of ', Total))",
+                                    "typeSettings": {
+                                      "additionalResourceOptions": [],
+                                      "showDefault": false
+                                    },
+                                    "queryType": 1,
+                                    "resourceType": "microsoft.resourcegraph/resources",
+                                    "crossComponentResources": [
+                                      "{ZoneSubscriptions}"
+                                    ],
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "type": 1,
+                              "name": "zone-help",
+                              "content": {
+                                "json": "## Compare subscription zone mappings\n\nChoose one or more subscriptions, or **All**, then choose **one region**. All means subscriptions available to the current tenant/portal subscription filter, not subscriptions you cannot access. No VM inventory is required.\n\nEach page contains up to **20 subscriptions**, ordered by subscription ID, with a separate mapping table for each subscription. Use **Subscription batch** to view the remaining subscriptions. Each loaded page makes one read-only locations request per subscription; **no placement-score calls**. Changing the region reloads the selected batch, not every subscription.\n\nEach table lists every returned logical/physical zone pair, without assuming three zones. Empty mappings mean **Unknown / not returned**, not available capacity. A failed subscription request displays its query error; it is not silently omitted. Wait for scope and all subscription tables to finish updating after changing selectors. Physical zone IDs are not datacenter addresses. Mappings do not prove SKU access or capacity. Scopes above 20,000 subscriptions must be narrowed; they are not silently truncated."
+                              }
+                            },
+                            {
+                              "type": 3,
+                              "name": "zone-page-scope",
+                              "content": {
+                                "version": "KqlItem/1.0",
+                                "title": "Subscription scope for the selected mapping batch",
+                                "queryType": 1,
+                                "query": "resourcecontainers\n| where type =~ 'microsoft.resources/subscriptions'\n| order by subscriptionId asc\n| summarize Subscriptions=make_list(pack('id', subscriptionId, 'name', name), 20000), Total=count()\n| extend Page=toint(\"{ZonePage:escapejson}\")\n| extend Valid=Total > 0 and Total <= 20000 and isnotnull(Page)\n    and Page >= 0 and Page*20 < Total\n| extend Batch=iff(Valid,\n    array_slice(Subscriptions, Page*20, (Page+1)*20-1), dynamic([]))\n| project Slot00Id=tostring(Batch[0].id),\n    Slot00Name=tostring(Batch[0].name),\n    Slot01Id=tostring(Batch[1].id),\n    Slot01Name=tostring(Batch[1].name),\n    Slot02Id=tostring(Batch[2].id),\n    Slot02Name=tostring(Batch[2].name),\n    Slot03Id=tostring(Batch[3].id),\n    Slot03Name=tostring(Batch[3].name),\n    Slot04Id=tostring(Batch[4].id),\n    Slot04Name=tostring(Batch[4].name),\n    Slot05Id=tostring(Batch[5].id),\n    Slot05Name=tostring(Batch[5].name),\n    Slot06Id=tostring(Batch[6].id),\n    Slot06Name=tostring(Batch[6].name),\n    Slot07Id=tostring(Batch[7].id),\n    Slot07Name=tostring(Batch[7].name),\n    Slot08Id=tostring(Batch[8].id),\n    Slot08Name=tostring(Batch[8].name),\n    Slot09Id=tostring(Batch[9].id),\n    Slot09Name=tostring(Batch[9].name),\n    Slot10Id=tostring(Batch[10].id),\n    Slot10Name=tostring(Batch[10].name),\n    Slot11Id=tostring(Batch[11].id),\n    Slot11Name=tostring(Batch[11].name),\n    Slot12Id=tostring(Batch[12].id),\n    Slot12Name=tostring(Batch[12].name),\n    Slot13Id=tostring(Batch[13].id),\n    Slot13Name=tostring(Batch[13].name),\n    Slot14Id=tostring(Batch[14].id),\n    Slot14Name=tostring(Batch[14].name),\n    Slot15Id=tostring(Batch[15].id),\n    Slot15Name=tostring(Batch[15].name),\n    Slot16Id=tostring(Batch[16].id),\n    Slot16Name=tostring(Batch[16].name),\n    Slot17Id=tostring(Batch[17].id),\n    Slot17Name=tostring(Batch[17].name),\n    Slot18Id=tostring(Batch[18].id),\n    Slot18Name=tostring(Batch[18].name),\n    Slot19Id=tostring(Batch[19].id),\n    Slot19Name=tostring(Batch[19].name)",
+                                "size": 1,
+                                "visualization": "table",
+                                "showExportToExcel": true,
+                                "exportToExcelOptions": "all",
+                                "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass.",
+                                "resourceType": "microsoft.resourcegraph/resources",
+                                "crossComponentResources": [
+                                  "{ZoneSubscriptions}"
+                                ]
+                              },
+                              "conditionalVisibility": {
+                                "parameterName": "View",
+                                "comparison": "isEqualTo",
+                                "value": "__zone_scope_data__"
+                              }
+                            },
+                            {
+                              "type": 9,
+                              "name": "zone-slot-values",
+                              "content": {
+                                "version": "KqlParameterItem/1.0",
+                                "style": "pills",
+                                "parameters": [
+                                  {
+                                    "id": "87048bb9-bbba-5d0e-9c65-b4a078415c23",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot00Id",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"87048bb9-bbba-5d0e-9c65-b4a078415c23\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot00Id\", \"mergedName\": \"ZoneSlot00Id\", \"fromId\": \"87048bb9-bbba-5d0e-9c65-b4a078415c23\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "2bc8a615-7e1b-5a96-b0b8-376acc2b8806",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot00Name",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"2bc8a615-7e1b-5a96-b0b8-376acc2b8806\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot00Name\", \"mergedName\": \"ZoneSlot00Name\", \"fromId\": \"2bc8a615-7e1b-5a96-b0b8-376acc2b8806\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "31447920-1405-53d8-9ba5-0a8c627a84ff",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot01Id",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"31447920-1405-53d8-9ba5-0a8c627a84ff\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot01Id\", \"mergedName\": \"ZoneSlot01Id\", \"fromId\": \"31447920-1405-53d8-9ba5-0a8c627a84ff\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "55a3fcda-5786-5b9a-9cd8-1b87726a511b",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot01Name",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"55a3fcda-5786-5b9a-9cd8-1b87726a511b\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot01Name\", \"mergedName\": \"ZoneSlot01Name\", \"fromId\": \"55a3fcda-5786-5b9a-9cd8-1b87726a511b\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "0fc61e5e-f8b7-5893-849e-fbdc7d908762",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot02Id",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"0fc61e5e-f8b7-5893-849e-fbdc7d908762\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot02Id\", \"mergedName\": \"ZoneSlot02Id\", \"fromId\": \"0fc61e5e-f8b7-5893-849e-fbdc7d908762\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "4550ccca-0f25-5668-8350-4670604713df",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot02Name",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"4550ccca-0f25-5668-8350-4670604713df\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot02Name\", \"mergedName\": \"ZoneSlot02Name\", \"fromId\": \"4550ccca-0f25-5668-8350-4670604713df\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "10d51544-8593-5758-99c8-89fe304147cc",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot03Id",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"10d51544-8593-5758-99c8-89fe304147cc\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot03Id\", \"mergedName\": \"ZoneSlot03Id\", \"fromId\": \"10d51544-8593-5758-99c8-89fe304147cc\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "41504e91-fe3e-56e5-89d4-38cbf1a5e44e",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot03Name",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"41504e91-fe3e-56e5-89d4-38cbf1a5e44e\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot03Name\", \"mergedName\": \"ZoneSlot03Name\", \"fromId\": \"41504e91-fe3e-56e5-89d4-38cbf1a5e44e\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "55407f28-2851-5f2f-8621-d0bf0a4af0f2",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot04Id",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"55407f28-2851-5f2f-8621-d0bf0a4af0f2\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot04Id\", \"mergedName\": \"ZoneSlot04Id\", \"fromId\": \"55407f28-2851-5f2f-8621-d0bf0a4af0f2\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "177424da-8c5a-536a-b474-cf07b02a5e4b",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot04Name",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"177424da-8c5a-536a-b474-cf07b02a5e4b\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot04Name\", \"mergedName\": \"ZoneSlot04Name\", \"fromId\": \"177424da-8c5a-536a-b474-cf07b02a5e4b\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "6b7bea14-5647-59cb-bc8b-a0873327d455",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot05Id",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"6b7bea14-5647-59cb-bc8b-a0873327d455\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot05Id\", \"mergedName\": \"ZoneSlot05Id\", \"fromId\": \"6b7bea14-5647-59cb-bc8b-a0873327d455\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "666b0075-f8b6-515b-babb-72fd180ec48b",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot05Name",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"666b0075-f8b6-515b-babb-72fd180ec48b\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot05Name\", \"mergedName\": \"ZoneSlot05Name\", \"fromId\": \"666b0075-f8b6-515b-babb-72fd180ec48b\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "a2bb4176-d486-5f91-bb34-7d4bd000be4b",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot06Id",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"a2bb4176-d486-5f91-bb34-7d4bd000be4b\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot06Id\", \"mergedName\": \"ZoneSlot06Id\", \"fromId\": \"a2bb4176-d486-5f91-bb34-7d4bd000be4b\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "9fc294ff-f4f3-51d1-8dbb-11013e3a74c5",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot06Name",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"9fc294ff-f4f3-51d1-8dbb-11013e3a74c5\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot06Name\", \"mergedName\": \"ZoneSlot06Name\", \"fromId\": \"9fc294ff-f4f3-51d1-8dbb-11013e3a74c5\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "11d4a4b4-8aa6-5730-8d85-f69720b5b372",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot07Id",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"11d4a4b4-8aa6-5730-8d85-f69720b5b372\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot07Id\", \"mergedName\": \"ZoneSlot07Id\", \"fromId\": \"11d4a4b4-8aa6-5730-8d85-f69720b5b372\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "77687919-4ccf-5bf1-8e5b-2e5396fa8e58",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot07Name",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"77687919-4ccf-5bf1-8e5b-2e5396fa8e58\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot07Name\", \"mergedName\": \"ZoneSlot07Name\", \"fromId\": \"77687919-4ccf-5bf1-8e5b-2e5396fa8e58\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "977dc7a6-0b97-5860-8979-28137ab8db80",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot08Id",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"977dc7a6-0b97-5860-8979-28137ab8db80\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot08Id\", \"mergedName\": \"ZoneSlot08Id\", \"fromId\": \"977dc7a6-0b97-5860-8979-28137ab8db80\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "8c73228d-3651-5568-b193-e06c01c2df85",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot08Name",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"8c73228d-3651-5568-b193-e06c01c2df85\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot08Name\", \"mergedName\": \"ZoneSlot08Name\", \"fromId\": \"8c73228d-3651-5568-b193-e06c01c2df85\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "99949ef3-1d90-5fcd-81d2-0ccb1a214e54",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot09Id",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"99949ef3-1d90-5fcd-81d2-0ccb1a214e54\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot09Id\", \"mergedName\": \"ZoneSlot09Id\", \"fromId\": \"99949ef3-1d90-5fcd-81d2-0ccb1a214e54\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "29693ebb-6ab2-5beb-88ed-c502c4c9c995",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot09Name",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"29693ebb-6ab2-5beb-88ed-c502c4c9c995\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot09Name\", \"mergedName\": \"ZoneSlot09Name\", \"fromId\": \"29693ebb-6ab2-5beb-88ed-c502c4c9c995\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "22490250-d939-502b-998c-9ff7d32d7ed0",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot10Id",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"22490250-d939-502b-998c-9ff7d32d7ed0\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot10Id\", \"mergedName\": \"ZoneSlot10Id\", \"fromId\": \"22490250-d939-502b-998c-9ff7d32d7ed0\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "88172b76-6868-5588-8561-b0a7da68e321",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot10Name",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"88172b76-6868-5588-8561-b0a7da68e321\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot10Name\", \"mergedName\": \"ZoneSlot10Name\", \"fromId\": \"88172b76-6868-5588-8561-b0a7da68e321\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "3fce05b8-0655-58f9-bc89-37ca50232850",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot11Id",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"3fce05b8-0655-58f9-bc89-37ca50232850\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot11Id\", \"mergedName\": \"ZoneSlot11Id\", \"fromId\": \"3fce05b8-0655-58f9-bc89-37ca50232850\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "5fbf2940-8af1-5317-9ebe-f9d91d55426d",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot11Name",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"5fbf2940-8af1-5317-9ebe-f9d91d55426d\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot11Name\", \"mergedName\": \"ZoneSlot11Name\", \"fromId\": \"5fbf2940-8af1-5317-9ebe-f9d91d55426d\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "dd2480cd-17ba-5134-bd2b-75e511199839",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot12Id",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"dd2480cd-17ba-5134-bd2b-75e511199839\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot12Id\", \"mergedName\": \"ZoneSlot12Id\", \"fromId\": \"dd2480cd-17ba-5134-bd2b-75e511199839\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "ae46e27b-3c66-5a1d-ac99-744c5d62068e",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot12Name",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"ae46e27b-3c66-5a1d-ac99-744c5d62068e\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot12Name\", \"mergedName\": \"ZoneSlot12Name\", \"fromId\": \"ae46e27b-3c66-5a1d-ac99-744c5d62068e\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "ecf320f2-b23e-5d9d-8350-d0a35ac3652d",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot13Id",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"ecf320f2-b23e-5d9d-8350-d0a35ac3652d\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot13Id\", \"mergedName\": \"ZoneSlot13Id\", \"fromId\": \"ecf320f2-b23e-5d9d-8350-d0a35ac3652d\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "4eec816a-75ff-5efc-95c5-6b7fe40cb95b",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot13Name",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"4eec816a-75ff-5efc-95c5-6b7fe40cb95b\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot13Name\", \"mergedName\": \"ZoneSlot13Name\", \"fromId\": \"4eec816a-75ff-5efc-95c5-6b7fe40cb95b\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "e216b80f-f9c0-5cd6-84a3-be777a97658a",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot14Id",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"e216b80f-f9c0-5cd6-84a3-be777a97658a\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot14Id\", \"mergedName\": \"ZoneSlot14Id\", \"fromId\": \"e216b80f-f9c0-5cd6-84a3-be777a97658a\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "fad56a45-c69f-5e69-a120-904cb52d0e92",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot14Name",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"fad56a45-c69f-5e69-a120-904cb52d0e92\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot14Name\", \"mergedName\": \"ZoneSlot14Name\", \"fromId\": \"fad56a45-c69f-5e69-a120-904cb52d0e92\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "e6d3721a-52cd-5c91-b572-e21b5c2873c5",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot15Id",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"e6d3721a-52cd-5c91-b572-e21b5c2873c5\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot15Id\", \"mergedName\": \"ZoneSlot15Id\", \"fromId\": \"e6d3721a-52cd-5c91-b572-e21b5c2873c5\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "afe97607-0389-5b14-a1a1-917caface131",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot15Name",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"afe97607-0389-5b14-a1a1-917caface131\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot15Name\", \"mergedName\": \"ZoneSlot15Name\", \"fromId\": \"afe97607-0389-5b14-a1a1-917caface131\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "ce095365-d8b8-50e0-8830-4f093770f542",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot16Id",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"ce095365-d8b8-50e0-8830-4f093770f542\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot16Id\", \"mergedName\": \"ZoneSlot16Id\", \"fromId\": \"ce095365-d8b8-50e0-8830-4f093770f542\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "673e5ab0-4af0-5355-b96e-0bca9ac1156c",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot16Name",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"673e5ab0-4af0-5355-b96e-0bca9ac1156c\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot16Name\", \"mergedName\": \"ZoneSlot16Name\", \"fromId\": \"673e5ab0-4af0-5355-b96e-0bca9ac1156c\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "a08c7554-399c-5479-a4b3-49cd4d14e3c0",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot17Id",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"a08c7554-399c-5479-a4b3-49cd4d14e3c0\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot17Id\", \"mergedName\": \"ZoneSlot17Id\", \"fromId\": \"a08c7554-399c-5479-a4b3-49cd4d14e3c0\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "f7b18a31-7369-55e4-a761-ee6d6e793544",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot17Name",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"f7b18a31-7369-55e4-a761-ee6d6e793544\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot17Name\", \"mergedName\": \"ZoneSlot17Name\", \"fromId\": \"f7b18a31-7369-55e4-a761-ee6d6e793544\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "3270373a-dfad-5444-9df4-6d24b1e00b41",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot18Id",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"3270373a-dfad-5444-9df4-6d24b1e00b41\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot18Id\", \"mergedName\": \"ZoneSlot18Id\", \"fromId\": \"3270373a-dfad-5444-9df4-6d24b1e00b41\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "4d0d33b1-291d-5f64-9fab-0877f9f8f720",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot18Name",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"4d0d33b1-291d-5f64-9fab-0877f9f8f720\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot18Name\", \"mergedName\": \"ZoneSlot18Name\", \"fromId\": \"4d0d33b1-291d-5f64-9fab-0877f9f8f720\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "30c16990-02b2-541e-b60f-1460c019d2ca",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot19Id",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"30c16990-02b2-541e-b60f-1460c019d2ca\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot19Id\", \"mergedName\": \"ZoneSlot19Id\", \"fromId\": \"30c16990-02b2-541e-b60f-1460c019d2ca\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "f19d2883-a08f-533a-a20a-44fac5b802e8",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ZoneSlot19Name",
+                                    "type": 1,
+                                    "value": "",
+                                    "isHiddenWhenLocked": true,
+                                    "queryType": 7,
+                                    "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"f19d2883-a08f-533a-a20a-44fac5b802e8\", \"mergeType\": \"table\", \"leftTable\": \"zone-page-scope\"}], \"projectRename\": [{\"originalName\": \"[zone-page-scope].Slot19Name\", \"mergedName\": \"ZoneSlot19Name\", \"fromId\": \"f19d2883-a08f-533a-a20a-44fac5b802e8\"}]}",
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "type": 12,
+                              "name": "zone-batch-missing",
+                              "conditionalVisibility": {
+                                "parameterName": "ZoneSlot00Id",
+                                "comparison": "isEqualTo",
+                                "value": ""
+                              },
+                              "content": {
+                                "version": "NotebookGroup/1.0",
+                                "groupType": "editable",
+                                "items": [
+                                  {
+                                    "type": 1,
+                                    "name": "zone-batch-error",
+                                    "content": {
+                                      "json": "Resolving the mapping batch. If no subscription tables appear, check subscription scope, batch selection, query errors and Resource Graph permissions. If the scope exceeds 20,000 subscriptions, select a smaller set. No mappings are implied."
+                                    }
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "type": 3,
+                              "name": "zone-mappings-00",
+                              "content": {
+                                "version": "KqlItem/1.0",
+                                "title": "{ZoneSlot00Name} ({ZoneSlot00Id}) / {ZoneRegion}",
+                                "queryType": 12,
+                                "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{ZoneSlot00Id}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value[?(@.name=='{ZoneRegion}')].availabilityZoneMappings[*]\", \"columns\": [{\"columnid\": \"LogicalZone\", \"path\": \"$.logicalZone\"}, {\"columnid\": \"PhysicalZone\", \"path\": \"$.physicalZone\"}]}}]}",
+                                "size": 1,
+                                "visualization": "table",
+                                "showExportToExcel": true,
+                                "exportToExcelOptions": "all",
+                                "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass."
+                              },
+                              "conditionalVisibility": {
+                                "parameterName": "ZoneSlot00Id",
+                                "comparison": "isNotEqualTo",
+                                "value": ""
+                              }
+                            },
+                            {
+                              "type": 3,
+                              "name": "zone-mappings-01",
+                              "content": {
+                                "version": "KqlItem/1.0",
+                                "title": "{ZoneSlot01Name} ({ZoneSlot01Id}) / {ZoneRegion}",
+                                "queryType": 12,
+                                "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{ZoneSlot01Id}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value[?(@.name=='{ZoneRegion}')].availabilityZoneMappings[*]\", \"columns\": [{\"columnid\": \"LogicalZone\", \"path\": \"$.logicalZone\"}, {\"columnid\": \"PhysicalZone\", \"path\": \"$.physicalZone\"}]}}]}",
+                                "size": 1,
+                                "visualization": "table",
+                                "showExportToExcel": true,
+                                "exportToExcelOptions": "all",
+                                "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass."
+                              },
+                              "conditionalVisibility": {
+                                "parameterName": "ZoneSlot01Id",
+                                "comparison": "isNotEqualTo",
+                                "value": ""
+                              }
+                            },
+                            {
+                              "type": 3,
+                              "name": "zone-mappings-02",
+                              "content": {
+                                "version": "KqlItem/1.0",
+                                "title": "{ZoneSlot02Name} ({ZoneSlot02Id}) / {ZoneRegion}",
+                                "queryType": 12,
+                                "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{ZoneSlot02Id}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value[?(@.name=='{ZoneRegion}')].availabilityZoneMappings[*]\", \"columns\": [{\"columnid\": \"LogicalZone\", \"path\": \"$.logicalZone\"}, {\"columnid\": \"PhysicalZone\", \"path\": \"$.physicalZone\"}]}}]}",
+                                "size": 1,
+                                "visualization": "table",
+                                "showExportToExcel": true,
+                                "exportToExcelOptions": "all",
+                                "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass."
+                              },
+                              "conditionalVisibility": {
+                                "parameterName": "ZoneSlot02Id",
+                                "comparison": "isNotEqualTo",
+                                "value": ""
+                              }
+                            },
+                            {
+                              "type": 3,
+                              "name": "zone-mappings-03",
+                              "content": {
+                                "version": "KqlItem/1.0",
+                                "title": "{ZoneSlot03Name} ({ZoneSlot03Id}) / {ZoneRegion}",
+                                "queryType": 12,
+                                "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{ZoneSlot03Id}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value[?(@.name=='{ZoneRegion}')].availabilityZoneMappings[*]\", \"columns\": [{\"columnid\": \"LogicalZone\", \"path\": \"$.logicalZone\"}, {\"columnid\": \"PhysicalZone\", \"path\": \"$.physicalZone\"}]}}]}",
+                                "size": 1,
+                                "visualization": "table",
+                                "showExportToExcel": true,
+                                "exportToExcelOptions": "all",
+                                "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass."
+                              },
+                              "conditionalVisibility": {
+                                "parameterName": "ZoneSlot03Id",
+                                "comparison": "isNotEqualTo",
+                                "value": ""
+                              }
+                            },
+                            {
+                              "type": 3,
+                              "name": "zone-mappings-04",
+                              "content": {
+                                "version": "KqlItem/1.0",
+                                "title": "{ZoneSlot04Name} ({ZoneSlot04Id}) / {ZoneRegion}",
+                                "queryType": 12,
+                                "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{ZoneSlot04Id}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value[?(@.name=='{ZoneRegion}')].availabilityZoneMappings[*]\", \"columns\": [{\"columnid\": \"LogicalZone\", \"path\": \"$.logicalZone\"}, {\"columnid\": \"PhysicalZone\", \"path\": \"$.physicalZone\"}]}}]}",
+                                "size": 1,
+                                "visualization": "table",
+                                "showExportToExcel": true,
+                                "exportToExcelOptions": "all",
+                                "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass."
+                              },
+                              "conditionalVisibility": {
+                                "parameterName": "ZoneSlot04Id",
+                                "comparison": "isNotEqualTo",
+                                "value": ""
+                              }
+                            },
+                            {
+                              "type": 3,
+                              "name": "zone-mappings-05",
+                              "content": {
+                                "version": "KqlItem/1.0",
+                                "title": "{ZoneSlot05Name} ({ZoneSlot05Id}) / {ZoneRegion}",
+                                "queryType": 12,
+                                "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{ZoneSlot05Id}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value[?(@.name=='{ZoneRegion}')].availabilityZoneMappings[*]\", \"columns\": [{\"columnid\": \"LogicalZone\", \"path\": \"$.logicalZone\"}, {\"columnid\": \"PhysicalZone\", \"path\": \"$.physicalZone\"}]}}]}",
+                                "size": 1,
+                                "visualization": "table",
+                                "showExportToExcel": true,
+                                "exportToExcelOptions": "all",
+                                "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass."
+                              },
+                              "conditionalVisibility": {
+                                "parameterName": "ZoneSlot05Id",
+                                "comparison": "isNotEqualTo",
+                                "value": ""
+                              }
+                            },
+                            {
+                              "type": 3,
+                              "name": "zone-mappings-06",
+                              "content": {
+                                "version": "KqlItem/1.0",
+                                "title": "{ZoneSlot06Name} ({ZoneSlot06Id}) / {ZoneRegion}",
+                                "queryType": 12,
+                                "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{ZoneSlot06Id}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value[?(@.name=='{ZoneRegion}')].availabilityZoneMappings[*]\", \"columns\": [{\"columnid\": \"LogicalZone\", \"path\": \"$.logicalZone\"}, {\"columnid\": \"PhysicalZone\", \"path\": \"$.physicalZone\"}]}}]}",
+                                "size": 1,
+                                "visualization": "table",
+                                "showExportToExcel": true,
+                                "exportToExcelOptions": "all",
+                                "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass."
+                              },
+                              "conditionalVisibility": {
+                                "parameterName": "ZoneSlot06Id",
+                                "comparison": "isNotEqualTo",
+                                "value": ""
+                              }
+                            },
+                            {
+                              "type": 3,
+                              "name": "zone-mappings-07",
+                              "content": {
+                                "version": "KqlItem/1.0",
+                                "title": "{ZoneSlot07Name} ({ZoneSlot07Id}) / {ZoneRegion}",
+                                "queryType": 12,
+                                "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{ZoneSlot07Id}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value[?(@.name=='{ZoneRegion}')].availabilityZoneMappings[*]\", \"columns\": [{\"columnid\": \"LogicalZone\", \"path\": \"$.logicalZone\"}, {\"columnid\": \"PhysicalZone\", \"path\": \"$.physicalZone\"}]}}]}",
+                                "size": 1,
+                                "visualization": "table",
+                                "showExportToExcel": true,
+                                "exportToExcelOptions": "all",
+                                "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass."
+                              },
+                              "conditionalVisibility": {
+                                "parameterName": "ZoneSlot07Id",
+                                "comparison": "isNotEqualTo",
+                                "value": ""
+                              }
+                            },
+                            {
+                              "type": 3,
+                              "name": "zone-mappings-08",
+                              "content": {
+                                "version": "KqlItem/1.0",
+                                "title": "{ZoneSlot08Name} ({ZoneSlot08Id}) / {ZoneRegion}",
+                                "queryType": 12,
+                                "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{ZoneSlot08Id}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value[?(@.name=='{ZoneRegion}')].availabilityZoneMappings[*]\", \"columns\": [{\"columnid\": \"LogicalZone\", \"path\": \"$.logicalZone\"}, {\"columnid\": \"PhysicalZone\", \"path\": \"$.physicalZone\"}]}}]}",
+                                "size": 1,
+                                "visualization": "table",
+                                "showExportToExcel": true,
+                                "exportToExcelOptions": "all",
+                                "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass."
+                              },
+                              "conditionalVisibility": {
+                                "parameterName": "ZoneSlot08Id",
+                                "comparison": "isNotEqualTo",
+                                "value": ""
+                              }
+                            },
+                            {
+                              "type": 3,
+                              "name": "zone-mappings-09",
+                              "content": {
+                                "version": "KqlItem/1.0",
+                                "title": "{ZoneSlot09Name} ({ZoneSlot09Id}) / {ZoneRegion}",
+                                "queryType": 12,
+                                "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{ZoneSlot09Id}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value[?(@.name=='{ZoneRegion}')].availabilityZoneMappings[*]\", \"columns\": [{\"columnid\": \"LogicalZone\", \"path\": \"$.logicalZone\"}, {\"columnid\": \"PhysicalZone\", \"path\": \"$.physicalZone\"}]}}]}",
+                                "size": 1,
+                                "visualization": "table",
+                                "showExportToExcel": true,
+                                "exportToExcelOptions": "all",
+                                "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass."
+                              },
+                              "conditionalVisibility": {
+                                "parameterName": "ZoneSlot09Id",
+                                "comparison": "isNotEqualTo",
+                                "value": ""
+                              }
+                            },
+                            {
+                              "type": 3,
+                              "name": "zone-mappings-10",
+                              "content": {
+                                "version": "KqlItem/1.0",
+                                "title": "{ZoneSlot10Name} ({ZoneSlot10Id}) / {ZoneRegion}",
+                                "queryType": 12,
+                                "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{ZoneSlot10Id}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value[?(@.name=='{ZoneRegion}')].availabilityZoneMappings[*]\", \"columns\": [{\"columnid\": \"LogicalZone\", \"path\": \"$.logicalZone\"}, {\"columnid\": \"PhysicalZone\", \"path\": \"$.physicalZone\"}]}}]}",
+                                "size": 1,
+                                "visualization": "table",
+                                "showExportToExcel": true,
+                                "exportToExcelOptions": "all",
+                                "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass."
+                              },
+                              "conditionalVisibility": {
+                                "parameterName": "ZoneSlot10Id",
+                                "comparison": "isNotEqualTo",
+                                "value": ""
+                              }
+                            },
+                            {
+                              "type": 3,
+                              "name": "zone-mappings-11",
+                              "content": {
+                                "version": "KqlItem/1.0",
+                                "title": "{ZoneSlot11Name} ({ZoneSlot11Id}) / {ZoneRegion}",
+                                "queryType": 12,
+                                "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{ZoneSlot11Id}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value[?(@.name=='{ZoneRegion}')].availabilityZoneMappings[*]\", \"columns\": [{\"columnid\": \"LogicalZone\", \"path\": \"$.logicalZone\"}, {\"columnid\": \"PhysicalZone\", \"path\": \"$.physicalZone\"}]}}]}",
+                                "size": 1,
+                                "visualization": "table",
+                                "showExportToExcel": true,
+                                "exportToExcelOptions": "all",
+                                "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass."
+                              },
+                              "conditionalVisibility": {
+                                "parameterName": "ZoneSlot11Id",
+                                "comparison": "isNotEqualTo",
+                                "value": ""
+                              }
+                            },
+                            {
+                              "type": 3,
+                              "name": "zone-mappings-12",
+                              "content": {
+                                "version": "KqlItem/1.0",
+                                "title": "{ZoneSlot12Name} ({ZoneSlot12Id}) / {ZoneRegion}",
+                                "queryType": 12,
+                                "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{ZoneSlot12Id}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value[?(@.name=='{ZoneRegion}')].availabilityZoneMappings[*]\", \"columns\": [{\"columnid\": \"LogicalZone\", \"path\": \"$.logicalZone\"}, {\"columnid\": \"PhysicalZone\", \"path\": \"$.physicalZone\"}]}}]}",
+                                "size": 1,
+                                "visualization": "table",
+                                "showExportToExcel": true,
+                                "exportToExcelOptions": "all",
+                                "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass."
+                              },
+                              "conditionalVisibility": {
+                                "parameterName": "ZoneSlot12Id",
+                                "comparison": "isNotEqualTo",
+                                "value": ""
+                              }
+                            },
+                            {
+                              "type": 3,
+                              "name": "zone-mappings-13",
+                              "content": {
+                                "version": "KqlItem/1.0",
+                                "title": "{ZoneSlot13Name} ({ZoneSlot13Id}) / {ZoneRegion}",
+                                "queryType": 12,
+                                "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{ZoneSlot13Id}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value[?(@.name=='{ZoneRegion}')].availabilityZoneMappings[*]\", \"columns\": [{\"columnid\": \"LogicalZone\", \"path\": \"$.logicalZone\"}, {\"columnid\": \"PhysicalZone\", \"path\": \"$.physicalZone\"}]}}]}",
+                                "size": 1,
+                                "visualization": "table",
+                                "showExportToExcel": true,
+                                "exportToExcelOptions": "all",
+                                "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass."
+                              },
+                              "conditionalVisibility": {
+                                "parameterName": "ZoneSlot13Id",
+                                "comparison": "isNotEqualTo",
+                                "value": ""
+                              }
+                            },
+                            {
+                              "type": 3,
+                              "name": "zone-mappings-14",
+                              "content": {
+                                "version": "KqlItem/1.0",
+                                "title": "{ZoneSlot14Name} ({ZoneSlot14Id}) / {ZoneRegion}",
+                                "queryType": 12,
+                                "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{ZoneSlot14Id}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value[?(@.name=='{ZoneRegion}')].availabilityZoneMappings[*]\", \"columns\": [{\"columnid\": \"LogicalZone\", \"path\": \"$.logicalZone\"}, {\"columnid\": \"PhysicalZone\", \"path\": \"$.physicalZone\"}]}}]}",
+                                "size": 1,
+                                "visualization": "table",
+                                "showExportToExcel": true,
+                                "exportToExcelOptions": "all",
+                                "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass."
+                              },
+                              "conditionalVisibility": {
+                                "parameterName": "ZoneSlot14Id",
+                                "comparison": "isNotEqualTo",
+                                "value": ""
+                              }
+                            },
+                            {
+                              "type": 3,
+                              "name": "zone-mappings-15",
+                              "content": {
+                                "version": "KqlItem/1.0",
+                                "title": "{ZoneSlot15Name} ({ZoneSlot15Id}) / {ZoneRegion}",
+                                "queryType": 12,
+                                "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{ZoneSlot15Id}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value[?(@.name=='{ZoneRegion}')].availabilityZoneMappings[*]\", \"columns\": [{\"columnid\": \"LogicalZone\", \"path\": \"$.logicalZone\"}, {\"columnid\": \"PhysicalZone\", \"path\": \"$.physicalZone\"}]}}]}",
+                                "size": 1,
+                                "visualization": "table",
+                                "showExportToExcel": true,
+                                "exportToExcelOptions": "all",
+                                "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass."
+                              },
+                              "conditionalVisibility": {
+                                "parameterName": "ZoneSlot15Id",
+                                "comparison": "isNotEqualTo",
+                                "value": ""
+                              }
+                            },
+                            {
+                              "type": 3,
+                              "name": "zone-mappings-16",
+                              "content": {
+                                "version": "KqlItem/1.0",
+                                "title": "{ZoneSlot16Name} ({ZoneSlot16Id}) / {ZoneRegion}",
+                                "queryType": 12,
+                                "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{ZoneSlot16Id}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value[?(@.name=='{ZoneRegion}')].availabilityZoneMappings[*]\", \"columns\": [{\"columnid\": \"LogicalZone\", \"path\": \"$.logicalZone\"}, {\"columnid\": \"PhysicalZone\", \"path\": \"$.physicalZone\"}]}}]}",
+                                "size": 1,
+                                "visualization": "table",
+                                "showExportToExcel": true,
+                                "exportToExcelOptions": "all",
+                                "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass."
+                              },
+                              "conditionalVisibility": {
+                                "parameterName": "ZoneSlot16Id",
+                                "comparison": "isNotEqualTo",
+                                "value": ""
+                              }
+                            },
+                            {
+                              "type": 3,
+                              "name": "zone-mappings-17",
+                              "content": {
+                                "version": "KqlItem/1.0",
+                                "title": "{ZoneSlot17Name} ({ZoneSlot17Id}) / {ZoneRegion}",
+                                "queryType": 12,
+                                "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{ZoneSlot17Id}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value[?(@.name=='{ZoneRegion}')].availabilityZoneMappings[*]\", \"columns\": [{\"columnid\": \"LogicalZone\", \"path\": \"$.logicalZone\"}, {\"columnid\": \"PhysicalZone\", \"path\": \"$.physicalZone\"}]}}]}",
+                                "size": 1,
+                                "visualization": "table",
+                                "showExportToExcel": true,
+                                "exportToExcelOptions": "all",
+                                "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass."
+                              },
+                              "conditionalVisibility": {
+                                "parameterName": "ZoneSlot17Id",
+                                "comparison": "isNotEqualTo",
+                                "value": ""
+                              }
+                            },
+                            {
+                              "type": 3,
+                              "name": "zone-mappings-18",
+                              "content": {
+                                "version": "KqlItem/1.0",
+                                "title": "{ZoneSlot18Name} ({ZoneSlot18Id}) / {ZoneRegion}",
+                                "queryType": 12,
+                                "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{ZoneSlot18Id}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value[?(@.name=='{ZoneRegion}')].availabilityZoneMappings[*]\", \"columns\": [{\"columnid\": \"LogicalZone\", \"path\": \"$.logicalZone\"}, {\"columnid\": \"PhysicalZone\", \"path\": \"$.physicalZone\"}]}}]}",
+                                "size": 1,
+                                "visualization": "table",
+                                "showExportToExcel": true,
+                                "exportToExcelOptions": "all",
+                                "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass."
+                              },
+                              "conditionalVisibility": {
+                                "parameterName": "ZoneSlot18Id",
+                                "comparison": "isNotEqualTo",
+                                "value": ""
+                              }
+                            },
+                            {
+                              "type": 3,
+                              "name": "zone-mappings-19",
+                              "content": {
+                                "version": "KqlItem/1.0",
+                                "title": "{ZoneSlot19Name} ({ZoneSlot19Id}) / {ZoneRegion}",
+                                "queryType": 12,
+                                "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{ZoneSlot19Id}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value[?(@.name=='{ZoneRegion}')].availabilityZoneMappings[*]\", \"columns\": [{\"columnid\": \"LogicalZone\", \"path\": \"$.logicalZone\"}, {\"columnid\": \"PhysicalZone\", \"path\": \"$.physicalZone\"}]}}]}",
+                                "size": 1,
+                                "visualization": "table",
+                                "showExportToExcel": true,
+                                "exportToExcelOptions": "all",
+                                "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass."
+                              },
+                              "conditionalVisibility": {
+                                "parameterName": "ZoneSlot19Id",
+                                "comparison": "isNotEqualTo",
+                                "value": ""
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": 12,
+      "name": "checks-view",
+      "conditionalVisibility": {
+        "parameterName": "View",
+        "comparison": "isEqualTo",
+        "value": "checks"
+      },
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 9,
+            "name": "scope",
+            "content": {
+              "version": "KqlParameterItem/1.0",
+              "style": "above",
+              "parameters": [
+                {
+                  "id": "2c978446-d438-5848-a673-96fe1d358bb9",
+                  "version": "KqlParameterItem/1.0",
+                  "name": "SubscriptionSelection",
+                  "type": 6,
+                  "value": "",
+                  "label": "Subscription",
+                  "isRequired": true,
+                  "multiSelect": false,
+                  "typeSettings": {
+                    "additionalResourceOptions": [],
+                    "showDefault": false
+                  }
+                },
+                {
+                  "id": "84e53d3d-6315-55c2-8ff3-8828375d37ae",
+                  "version": "KqlParameterItem/1.0",
+                  "name": "Subscription",
+                  "type": 1,
+                  "value": "",
+                  "isHiddenWhenLocked": true,
+                  "queryType": 1,
+                  "query": "resourcecontainers\n| take 1\n| summarize Seed=count()\n| project RawSubscription=\"{SubscriptionSelection:escapejson}\"\n| extend value=tolower(extract('(?i)^(?:/subscriptions/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/?$', 1, RawSubscription))\n| project value",
+                  "resourceType": "microsoft.resourcegraph/resources",
+                  "crossComponentResources": [
+                    "{SubscriptionSelection}"
+                  ],
+                  "timeContext": {
+                    "durationMs": 0
+                  }
+                },
+                {
+                  "id": "7718c11f-c40f-56b9-b193-27c2b08cd765",
+                  "version": "KqlParameterItem/1.0",
+                  "name": "Region",
+                  "type": 2,
+                  "value": "",
+                  "label": "Region",
+                  "isRequired": true,
+                  "multiSelect": false,
+                  "queryType": 12,
+                  "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{Subscription}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value\", \"columns\": [{\"columnid\": \"value\", \"path\": \"$.name\"}, {\"columnid\": \"label\", \"path\": \"$.displayName\"}]}}]}",
+                  "typeSettings": {
+                    "additionalResourceOptions": [],
+                    "showDefault": false
+                  },
+                  "timeContext": {
+                    "durationMs": 0
+                  }
+                }
+              ]
+            },
+            "customWidth": "100",
+            "styleSettings": {
+              "margin": "0",
+              "padding": "4px 0"
+            }
+          },
+          {
+            "type": 12,
+            "name": "subscription-selected",
+            "conditionalVisibility": {
+              "parameterName": "SubscriptionSelection",
+              "comparison": "isNotEqualTo",
+              "value": ""
+            },
+            "content": {
+              "version": "NotebookGroup/1.0",
+              "groupType": "editable",
+              "items": [
+                {
+                  "type": 12,
+                  "name": "subscription-unresolved",
+                  "conditionalVisibility": {
+                    "parameterName": "Subscription",
+                    "comparison": "isEqualTo",
+                    "value": ""
+                  },
+                  "content": {
+                    "version": "NotebookGroup/1.0",
+                    "groupType": "editable",
+                    "items": [
+                      {
+                        "type": 1,
+                        "name": "subscription-error",
+                        "content": {
+                          "json": "Resolving the selected subscription to its GUID. If this message remains, reselect the subscription and check the subscription query/Resource Graph permissions. No region, SKU or quota request is sent until the subscription is resolved."
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "type": 12,
+                  "name": "subscription-resolved",
+                  "conditionalVisibility": {
+                    "parameterName": "Subscription",
+                    "comparison": "isNotEqualTo",
+                    "value": ""
+                  },
+                  "content": {
+                    "version": "NotebookGroup/1.0",
+                    "groupType": "editable",
+                    "items": [
+                      {
+                        "type": 12,
+                        "name": "region-selected",
+                        "conditionalVisibility": {
+                          "parameterName": "Region",
+                          "comparison": "isNotEqualTo",
+                          "value": ""
+                        },
+                        "content": {
+                          "version": "NotebookGroup/1.0",
+                          "groupType": "editable",
+                          "items": [
+                            {
+                              "type": 9,
+                              "name": "vm-selectors",
+                              "content": {
+                                "version": "KqlParameterItem/1.0",
+                                "style": "above",
+                                "parameters": [
+                                  {
+                                    "id": "8051be9c-06e9-53e6-9bdd-27dc7c5dfb2b",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "AvailableFamilies",
+                                    "type": 2,
+                                    "value": [
+                                      "value::all"
+                                    ],
+                                    "isHiddenWhenLocked": true,
+                                    "multiSelect": true,
+                                    "quote": "\"",
+                                    "delimiter": ",",
+                                    "defaultValue": "value::all",
+                                    "queryType": 12,
+                                    "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GETARRAY\", \"path\": \"/subscriptions/{Subscription}/providers/Microsoft.Compute/skus?api-version=2021-07-01&$filter=location eq '{Region}'\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": false, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$[?(@.resourceType=='virtualMachines' && @.family)]\", \"columns\": [{\"columnid\": \"value\", \"path\": \"$.family\"}, {\"columnid\": \"label\", \"path\": \"$.family\"}]}}]}",
+                                    "typeSettings": {
+                                      "additionalResourceOptions": [
+                                        "value::all"
+                                      ],
+                                      "showDefault": false
+                                    },
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "ab2f5753-034c-5035-ba90-d6244bb526a1",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "Family",
+                                    "type": 2,
+                                    "value": "",
+                                    "label": "VM family",
+                                    "isRequired": true,
+                                    "multiSelect": false,
+                                    "queryType": 1,
+                                    "query": "resourcecontainers\n| take 1\n| summarize Seed=count()\n| project Families=set_union(dynamic([{AvailableFamilies}]), dynamic([]))\n| mv-expand Family=Families limit 2000\n| extend value=tostring(Family)\n| where isnotempty(value) and value != 'value::all'\n| distinct value\n| project value, label=value\n| order by label asc",
+                                    "resourceType": "microsoft.resourcegraph/resources",
+                                    "crossComponentResources": [
+                                      "{SubscriptionSelection}"
+                                    ],
+                                    "typeSettings": {
+                                      "additionalResourceOptions": [],
+                                      "showDefault": false
+                                    },
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "5e496dda-2575-5b50-9326-c701ee09d0b2",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "Sku",
+                                    "type": 2,
+                                    "value": "",
+                                    "label": "VM SKU",
+                                    "isRequired": true,
+                                    "multiSelect": false,
+                                    "queryType": 12,
+                                    "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GETARRAY\", \"path\": \"/subscriptions/{Subscription}/providers/Microsoft.Compute/skus?api-version=2021-07-01&$filter=location eq '{Region}'\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": false, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$[?(@.resourceType=='virtualMachines' && @.family=='{Family}')]\", \"columns\": [{\"columnid\": \"value\", \"path\": \"$.name\"}, {\"columnid\": \"label\", \"path\": \"$.name\"}]}}]}",
+                                    "typeSettings": {
+                                      "additionalResourceOptions": [],
+                                      "showDefault": false
+                                    },
+                                    "timeContext": {
+                                      "durationMs": 0
+                                    }
+                                  }
+                                ]
+                              },
+                              "customWidth": "100",
+                              "styleSettings": {
+                                "margin": "0",
+                                "padding": "4px 0"
+                              }
+                            },
+                            {
+                              "type": 9,
+                              "name": "check-inputs",
+                              "content": {
+                                "version": "KqlParameterItem/1.0",
+                                "style": "above",
+                                "parameters": [
+                                  {
+                                    "id": "003039b9-a27f-5dc6-aa53-8e7f655f8ecb",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "Count",
+                                    "type": 2,
+                                    "value": "1",
+                                    "label": "Additional VMs",
+                                    "isRequired": true,
+                                    "jsonData": "[{\"value\": \"1\", \"label\": \"1\"}, {\"value\": \"10\", \"label\": \"10\"}, {\"value\": \"20\", \"label\": \"20\"}, {\"value\": \"30\", \"label\": \"30\"}, {\"value\": \"40\", \"label\": \"40\"}, {\"value\": \"50\", \"label\": \"50\"}, {\"value\": \"60\", \"label\": \"60\"}, {\"value\": \"70\", \"label\": \"70\"}, {\"value\": \"80\", \"label\": \"80\"}, {\"value\": \"90\", \"label\": \"90\"}, {\"value\": \"100\", \"label\": \"100\"}]"
+                                  },
+                                  {
+                                    "id": "d3bd8d08-38d9-58d0-a49c-cfb5f52cd3cd",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "Priority",
+                                    "type": 2,
+                                    "value": "regular",
+                                    "label": "Quota type",
+                                    "isRequired": true,
+                                    "jsonData": "[{\"value\": \"regular\", \"label\": \"Regular VMs\"}, {\"value\": \"spot\", \"label\": \"Spot VMs\"}]"
+                                  },
+                                  {
+                                    "id": "479c164b-0e4c-5951-9398-4dff0f9726cd",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "ScoreScope",
+                                    "type": 2,
+                                    "value": "regional",
+                                    "label": "Spot scope",
+                                    "isRequired": true,
+                                    "jsonData": "[{\"value\": \"regional\", \"label\": \"Regional (nonzonal)\"}, {\"value\": \"zonal\", \"label\": \"Zonal (per-zone count)\"}]"
+                                  },
+                                  {
+                                    "id": "331c2355-196d-54c9-85e6-7a6dd21da00b",
+                                    "version": "KqlParameterItem/1.0",
+                                    "name": "SkuEvidenceView",
+                                    "type": 2,
+                                    "value": "summary",
+                                    "label": "Evidence display",
+                                    "isRequired": true,
+                                    "jsonData": "[{\"value\": \"summary\", \"label\": \"Tables only\"}, {\"value\": \"raw\", \"label\": \"Tables + raw metadata\"}]"
+                                  }
+                                ]
+                              },
+                              "customWidth": "100",
+                              "styleSettings": {
+                                "margin": "0",
+                                "padding": "4px 0"
+                              }
+                            },
+                            {
+                              "type": 12,
+                              "name": "selected-family",
+                              "conditionalVisibility": {
+                                "parameterName": "Family",
+                                "comparison": "isNotEqualTo",
+                                "value": ""
+                              },
+                              "content": {
+                                "version": "NotebookGroup/1.0",
+                                "groupType": "editable",
+                                "items": [
+                                  {
+                                    "type": 12,
+                                    "name": "spot-check-actions",
+                                    "conditionalVisibility": {
+                                      "parameterName": "Sku",
+                                      "comparison": "isNotEqualTo",
+                                      "value": ""
+                                    },
+                                    "content": {
+                                      "version": "NotebookGroup/1.0",
+                                      "groupType": "editable",
+                                      "items": [
+                                        {
+                                          "type": 1,
+                                          "name": "spot-check-heading",
+                                          "content": {
+                                            "json": "### Run a Spot placement check"
+                                          }
+                                        },
+                                        {
+                                          "type": 1,
+                                          "name": "spot-throttling-notice",
+                                          "content": {
+                                            "json": "**Spot placement API throttling**\n\nSpot placement checks are subject to service rate limits and may fail with **HTTP 429 (Too Many Requests)**. If throttled, select **Clear placement result** to prevent refreshes from resubmitting the request. **Wait at least one hour before submitting another Spot placement check, or longer if the service specifies a longer `Retry-After` interval.** Avoid repeated retries or refreshing active results.\n\nThe one-hour wait is conservative guidance for this workbook, not a published Microsoft throttle limit or a guarantee that throttling will have cleared.",
+                                            "style": "warning"
+                                          }
+                                        },
+                                        {
+                                          "type": 12,
+                                          "name": "spot-action-regional",
+                                          "conditionalVisibility": {
+                                            "parameterName": "ScoreScope",
+                                            "comparison": "isEqualTo",
+                                            "value": "regional"
+                                          },
+                                          "content": {
+                                            "version": "NotebookGroup/1.0",
+                                            "groupType": "editable",
+                                            "items": [
+                                              {
+                                                "type": 11,
+                                                "name": "spot-check-regional",
+                                                "styleSettings": {
+                                                  "padding": "12px 0"
+                                                },
+                                                "content": {
+                                                  "version": "LinkItem/1.0",
+                                                  "style": "paragraph",
+                                                  "links": [
+                                                    {
+                                                      "id": "397832a9-8195-5f28-8cd9-3a14c1942c3a",
+                                                      "cellValue": "SpotRequest",
+                                                      "linkTarget": "parameter",
+                                                      "linkLabel": "Check Spot placement - regional",
+                                                      "subTarget": "{\"subscriptionId\": \"{Subscription}\", \"region\": \"{Region}\", \"sku\": \"{Sku}\", \"count\": \"{Count}\", \"scope\": \"regional\", \"zonal\": false}",
+                                                      "style": "primary"
+                                                    }
+                                                  ]
+                                                }
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        {
+                                          "type": 12,
+                                          "name": "spot-action-zonal",
+                                          "conditionalVisibility": {
+                                            "parameterName": "ScoreScope",
+                                            "comparison": "isEqualTo",
+                                            "value": "zonal"
+                                          },
+                                          "content": {
+                                            "version": "NotebookGroup/1.0",
+                                            "groupType": "editable",
+                                            "items": [
+                                              {
+                                                "type": 11,
+                                                "name": "spot-check-zonal",
+                                                "styleSettings": {
+                                                  "padding": "12px 0"
+                                                },
+                                                "content": {
+                                                  "version": "LinkItem/1.0",
+                                                  "style": "paragraph",
+                                                  "links": [
+                                                    {
+                                                      "id": "d724acb8-1947-5fa6-bb1b-c421c487f6d0",
+                                                      "cellValue": "SpotRequest",
+                                                      "linkTarget": "parameter",
+                                                      "linkLabel": "Check Spot placement - zonal",
+                                                      "subTarget": "{\"subscriptionId\": \"{Subscription}\", \"region\": \"{Region}\", \"sku\": \"{Sku}\", \"count\": \"{Count}\", \"scope\": \"zonal\", \"zonal\": true}",
+                                                      "style": "primary"
+                                                    }
+                                                  ]
+                                                }
+                                              }
+                                            ]
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  {
+                                    "type": 1,
+                                    "name": "check-caveats",
+                                    "content": {
+                                      "json": "## SKU access and quota\n\nChoose a **VM family**, then choose a **VM SKU** from that family in the selected subscription and region. Family values are the Compute/quota family IDs. Restricted SKUs remain selectable so you can inspect their access restrictions; appearing in either list is **not** deployment approval. If a list is empty or fails to load, check the selection and API/query errors; empty lists are not evidence of access or available capacity.\n\n**Additional instances** means new allocation, with no credit for existing VMs. Regular VMs must pass **both** regional-total and family quota. Spot uses its regional Spot vCPU quota. Quota is regional, not per-zone physical capacity. **Quota colors:** green = remaining vCPUs cover the full request; yellow = some remain but not enough; red = none remain; gray = evidence is missing or ambiguous. Both regular quota rows must be green to cover the request; one green row is not enough.\n\nWait for the SKU record and summaries to finish updating after changing subscription, region or SKU. Failures, missing data and empty results are **Unknown**, not approval. No check here validates Azure Policy or your complete deployment configuration."
+                                    }
+                                  },
+                                  {
+                                    "type": 12,
+                                    "name": "selected-sku",
+                                    "conditionalVisibility": {
+                                      "parameterName": "Sku",
+                                      "comparison": "isNotEqualTo",
+                                      "value": ""
+                                    },
+                                    "content": {
+                                      "version": "NotebookGroup/1.0",
+                                      "groupType": "editable",
+                                      "items": [
+                                        {
+                                          "type": 3,
+                                          "name": "sku-evidence",
+                                          "content": {
+                                            "version": "KqlItem/1.0",
+                                            "title": "Advanced: raw subscription-specific SKU metadata",
+                                            "queryType": 12,
+                                            "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GETARRAY\", \"path\": \"/subscriptions/{Subscription}/providers/Microsoft.Compute/skus?api-version=2021-07-01&$filter=location eq '{Region}'\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": false, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$[?(@.resourceType=='virtualMachines' && @.name=='{Sku}')]\", \"columns\": [{\"columnid\": \"SkuRecord\", \"path\": \"$\"}, {\"columnid\": \"Sku\", \"path\": \"$.name\"}, {\"columnid\": \"Family\", \"path\": \"$.family\"}, {\"columnid\": \"LocationsAndZones\", \"path\": \"$.locationInfo\"}, {\"columnid\": \"Restrictions\", \"path\": \"$.restrictions\"}, {\"columnid\": \"Capabilities\", \"path\": \"$.capabilities\"}]}}]}",
+                                            "size": 1,
+                                            "visualization": "table",
+                                            "showExportToExcel": true,
+                                            "exportToExcelOptions": "all",
+                                            "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass."
+                                          },
+                                          "conditionalVisibility": {
+                                            "parameterName": "SkuEvidenceView",
+                                            "comparison": "isEqualTo",
+                                            "value": "raw"
+                                          }
+                                        },
+                                        {
+                                          "type": 3,
+                                          "name": "sku-region-evidence",
+                                          "content": {
+                                            "version": "KqlItem/1.0",
+                                            "title": "Advanced: region zone-mapping metadata",
+                                            "queryType": 12,
+                                            "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"GET\", \"path\": \"/subscriptions/{Subscription}/locations?api-version=2022-12-01\", \"data\": null, \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.value[?(@.name=='{Region}')]\", \"columns\": [{\"columnid\": \"RegionRecord\", \"path\": \"$\"}]}}]}",
+                                            "size": 1,
+                                            "visualization": "table",
+                                            "showExportToExcel": true,
+                                            "exportToExcelOptions": "all",
+                                            "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass."
+                                          },
+                                          "conditionalVisibility": {
+                                            "parameterName": "SkuEvidenceView",
+                                            "comparison": "isEqualTo",
+                                            "value": "raw"
+                                          }
+                                        },
+                                        {
+                                          "type": 9,
+                                          "name": "sku-record",
+                                          "content": {
+                                            "version": "KqlParameterItem/1.0",
+                                            "style": "pills",
+                                            "parameters": [
+                                              {
+                                                "id": "92eece16-076f-5efe-8a37-6dbb4e50a262",
+                                                "version": "KqlParameterItem/1.0",
+                                                "name": "SkuRecord",
+                                                "type": 1,
+                                                "value": "",
+                                                "isHiddenWhenLocked": true,
+                                                "queryType": 7,
+                                                "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"fc610427-f8a2-55db-8f4e-686a837721d8\", \"mergeType\": \"table\", \"leftTable\": \"sku-evidence\"}], \"projectRename\": [{\"originalName\": \"[sku-evidence].SkuRecord\", \"mergedName\": \"SkuRecord\", \"fromId\": \"fc610427-f8a2-55db-8f4e-686a837721d8\"}]}",
+                                                "timeContext": {
+                                                  "durationMs": 0
+                                                }
+                                              },
+                                              {
+                                                "id": "0eec225b-9362-51a4-be14-f9a89b7f38f4",
+                                                "version": "KqlParameterItem/1.0",
+                                                "name": "RegionRecord",
+                                                "type": 1,
+                                                "value": "",
+                                                "isHiddenWhenLocked": true,
+                                                "queryType": 7,
+                                                "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"575e137b-8621-5088-8614-abfa2f0cb3ea\", \"mergeType\": \"table\", \"leftTable\": \"sku-region-evidence\"}], \"projectRename\": [{\"originalName\": \"[sku-region-evidence].RegionRecord\", \"mergedName\": \"RegionRecord\", \"fromId\": \"575e137b-8621-5088-8614-abfa2f0cb3ea\"}]}",
+                                                "timeContext": {
+                                                  "durationMs": 0
+                                                }
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        {
+                                          "type": 1,
+                                          "name": "az-access-help",
+                                          "content": {
+                                            "json": "### Access restrictions by availability zone\n\nThe table lists **Regional (nonzonal)** plus logical AZs from this subscription's region mappings and the selected SKU's advertised zones. **Restricted** means an applicable restriction was returned; **Not restricted** means no applicable access restriction was returned, **not** a capacity guarantee. Missing, mismatched or ambiguous evidence is **Unknown**. A region-wide restriction applies to every AZ. Quota is shown separately below because quota is regional, not per-AZ.\n\nJSON is hidden by default. Choose **Tables + raw metadata** only for troubleshooting."
+                                          }
+                                        },
+                                        {
+                                          "type": 12,
+                                          "name": "sku-record-pending",
+                                          "conditionalVisibility": {
+                                            "parameterName": "SkuRecord",
+                                            "comparison": "isEqualTo",
+                                            "value": ""
+                                          },
+                                          "content": {
+                                            "version": "NotebookGroup/1.0",
+                                            "groupType": "editable",
+                                            "items": [
+                                              {
+                                                "type": 1,
+                                                "name": "sku-record-warning",
+                                                "content": {
+                                                  "json": "**Unknown - SKU metadata has not reached the summaries.** Wait for loading to finish. If this persists, choose **Tables + raw metadata** and inspect the SKU query and its errors. A populated raw query with no summary indicates a record-binding problem, not an access restriction or approval."
+                                                }
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        {
+                                          "type": 12,
+                                          "name": "sku-record-ready",
+                                          "conditionalVisibility": {
+                                            "parameterName": "SkuRecord",
+                                            "comparison": "isNotEqualTo",
+                                            "value": ""
+                                          },
+                                          "content": {
+                                            "version": "NotebookGroup/1.0",
+                                            "groupType": "editable",
+                                            "items": [
+                                              {
+                                                "type": 12,
+                                                "name": "region-record-pending",
+                                                "conditionalVisibility": {
+                                                  "parameterName": "RegionRecord",
+                                                  "comparison": "isEqualTo",
+                                                  "value": ""
+                                                },
+                                                "content": {
+                                                  "version": "NotebookGroup/1.0",
+                                                  "groupType": "editable",
+                                                  "items": [
+                                                    {
+                                                      "type": 1,
+                                                      "name": "region-record-warning",
+                                                      "content": {
+                                                        "json": "**Unknown - region metadata has not reached the AZ summary.** Wait for loading to finish. If this persists, choose **Tables + raw metadata** and inspect the region query and its errors. No AZ conclusion is available."
+                                                      }
+                                                    }
+                                                  ]
+                                                }
+                                              },
+                                              {
+                                                "type": 12,
+                                                "name": "region-record-ready",
+                                                "conditionalVisibility": {
+                                                  "parameterName": "RegionRecord",
+                                                  "comparison": "isNotEqualTo",
+                                                  "value": ""
+                                                },
+                                                "content": {
+                                                  "version": "NotebookGroup/1.0",
+                                                  "groupType": "editable",
+                                                  "items": [
+                                                    {
+                                                      "type": 3,
+                                                      "name": "sku-access-by-zone",
+                                                      "content": {
+                                                        "version": "KqlItem/1.0",
+                                                        "title": "SKU access by AZ / {Sku} / {Region}",
+                                                        "queryType": 1,
+                                                        "query": "resourcecontainers\n| take 1\n| summarize Seed=count()\n| project Sku=parse_json(tostring(dynamic({SkuRecord:json}))),\n    CheckedSubscription=\"{Subscription:escapejson}\", CheckedRegion=tolower(\"{Region:escapejson}\"),\n    CheckedSku=\"{Sku:escapejson}\", CheckedZone='Regional'\n| extend RecordMatches=tostring(Sku.name) =~ CheckedSku\n    and tostring(Sku.resourceType) =~ 'virtualMachines'\n    and tostring(Sku.family) =~ \"{Family:escapejson}\" and isnotempty(\"{Family:escapejson}\")\n    and isnotempty(CheckedSubscription) and isnotempty(CheckedRegion) and isnotempty(CheckedSku),\n    Regional=CheckedZone =~ 'Regional',\n    RegionAdvertised=coalesce(array_index_of(parse_json(tolower(tostring(Sku.locations))), CheckedRegion) >= 0, false)\n| extend RegionRecord=parse_json(tostring(dynamic({RegionRecord:json})))\n| extend MappingMatches=tostring(RegionRecord.name) =~ CheckedRegion\n    and tostring(RegionRecord.id) =~ strcat('/subscriptions/', CheckedSubscription, '/locations/', CheckedRegion)\n| extend Mappings=iff(MappingMatches and array_length(RegionRecord.availabilityZoneMappings) > 0,\n        RegionRecord.availabilityZoneMappings, dynamic([{}])),\n    Locations=iff(array_length(Sku.locationInfo) > 0, Sku.locationInfo, dynamic([{}]))\n| mv-expand L=Locations limit 2000\n| mv-expand M=Mappings limit 2000\n| extend Candidates=set_union(dynamic(['Regional']),\n    iff(RecordMatches and tostring(L.location) =~ CheckedRegion\n        and isnotnull(array_length(L.zones)), L.zones, dynamic([])),\n    iff(MappingMatches and isnotempty(tostring(M.logicalZone)),\n        pack_array(tostring(M.logicalZone)), dynamic([])))\n| mv-expand Candidate=Candidates limit 2000\n| extend CheckedZone=tostring(Candidate)\n| where isnotempty(CheckedZone)\n| summarize by SkuText=tostring(Sku), CheckedSubscription, CheckedRegion, CheckedSku,\n    CheckedZone, RecordMatches, RegionAdvertised\n| extend Sku=parse_json(SkuText), Regional=CheckedZone =~ 'Regional'\n| extend Locations=iff(array_length(Sku.locationInfo) > 0, Sku.locationInfo, dynamic([{}]))\n| mv-expand L=Locations limit 2000\n| summarize ZonesAdvertised=countif(tostring(L.location) =~ CheckedRegion\n    and array_index_of(L.zones, CheckedZone) >= 0)\n    by SkuText=tostring(Sku), CheckedSubscription, CheckedRegion, CheckedSku, CheckedZone,\n       RecordMatches, Regional, RegionAdvertised\n| extend Sku=parse_json(SkuText)\n| extend RestrictionsKnown=isnotnull(array_length(Sku.restrictions)) and array_length(Sku.restrictions) <= 2000,\n    HasRestrictions=coalesce(array_length(Sku.restrictions) > 0, false)\n| extend Rows=iff(HasRestrictions, Sku.restrictions, dynamic([{}]))\n| mv-expand R=Rows limit 2000\n| extend Kind=tostring(R.type), Info=parse_json(tolower(tostring(R.restrictionInfo.locations))),\n    Values=parse_json(tolower(tostring(R['values']))), Zones=R.restrictionInfo.zones\n| extend Scope=iff(array_length(Info) > 0, Info, iff(Kind =~ 'Location', Values, dynamic(null))),\n    Conflict=coalesce(Kind =~ 'Location' and array_length(Info) > 0 and array_length(Values) > 0\n        and ((array_index_of(Info, CheckedRegion) >= 0) != (array_index_of(Values, CheckedRegion) >= 0)), false),\n    Malformed=Kind =~ 'Location' and (\n        (isnotempty(tostring(R.restrictionInfo.locations)) and isnull(array_length(Info))) or\n        (isnotempty(tostring(R['values'])) and isnull(array_length(Values))))\n| extend ScopeKnown=coalesce(array_length(Scope) > 0, false),\n    ScopeMatches=coalesce(array_index_of(Scope, CheckedRegion) >= 0, false),\n    ZoneKnown=coalesce(array_length(Zones) > 0, false),\n    ZoneMatches=coalesce(array_index_of(Zones, CheckedZone) >= 0, false)\n| extend Blocked=HasRestrictions and ScopeKnown and ScopeMatches and not(Conflict) and not(Malformed)\n        and (Kind =~ 'Location' or (Kind =~ 'Zone' and not(Regional) and ZoneKnown and ZoneMatches)),\n    Uncertain=HasRestrictions and (Kind !in~ ('Location', 'Zone') or\n        (Kind =~ 'Location' and (not(ScopeKnown) or Conflict or Malformed)) or\n        (Kind =~ 'Zone' and not(Regional) and (not(ScopeKnown) or (ScopeMatches and not(ZoneKnown)))))\n| summarize Blocks=countif(Blocked), Unknowns=countif(Uncertain),\n    RegionBlocks=countif(Blocked and Kind =~ 'Location'),\n    ZoneBlocks=countif(Blocked and Kind =~ 'Zone'),\n    QuotaBlocks=countif(Blocked and tostring(R.reasonCode) =~ 'QuotaId'),\n    ReasonCodes=make_set_if(tostring(R.reasonCode), Blocked, 20)\n    by CheckedSubscription, CheckedRegion, CheckedSku, CheckedZone,\n       RecordMatches, Regional, RegionAdvertised, RestrictionsKnown, ZonesAdvertised\n| extend Status=case(not(RecordMatches), 'Unknown - no matching SKU',\n    Blocks > 0, 'Restricted',\n    not(RegionAdvertised) or not(RestrictionsKnown) or Unknowns > 0\n        or (not(Regional) and ZonesAdvertised == 0), 'Unknown - incomplete placement evidence',\n    'Not restricted - access only')\n| extend Reason=case(not(RecordMatches), 'No matching SKU record was returned for the current selection.',\n    RegionBlocks > 0, 'A subscription-level region restriction applies to this SKU.',\n    ZoneBlocks > 0, 'A subscription-level restriction applies to this SKU in this availability zone.',\n    not(RegionAdvertised), 'This region is not advertised by the selected SKU record.',\n    not(RestrictionsKnown) or Unknowns > 0, 'Restriction information is missing or cannot be safely interpreted.',\n    not(Regional) and ZonesAdvertised == 0, 'This availability zone is not advertised by the selected SKU record.',\n    'No applicable region or zone access restriction was returned.'),\n    AdvertisedBySku=iff(not(RecordMatches), 'Unknown',\n        iff(Regional, iff(RegionAdvertised, 'Yes - regional', 'No'), iff(ZonesAdvertised > 0, 'Yes', 'No'))),\n    ReasonCodes=strcat_array(ReasonCodes, ', '),\n    NextStep=case(QuotaBlocks > 0, 'Review quota and request an increase.',\n    Blocks > 0, 'Request subscription-specific SKU region/zone access through Azure support.',\n    Status startswith 'Unknown', 'Check the raw record, API errors, zone selection and permissions.',\n    'Continue with quota, Azure Policy and placement checks; this is not capacity approval.'),\n    EvaluatedAt=now()\n| project CheckedSubscription, CheckedRegion, CheckedSku, CheckedZone, Status, AdvertisedBySku,\n    Reason, ReasonCodes, NextStep, EvaluatedAt\n| project AvailabilityZone=iff(CheckedZone =~ 'Regional', 'Regional (nonzonal)', CheckedZone),\n    Restrictions=case(Status == 'Restricted', 'Restricted',\n        Status == 'Not restricted - access only', 'Not restricted', 'Unknown'),\n    AdvertisedBySku, Reason, ReasonCodes, NextStep, EvaluatedAt\n| extend Sort=iff(AvailabilityZone == 'Regional (nonzonal)', 0, 1)\n| order by Sort asc, AvailabilityZone asc\n| project-away Sort",
+                                                        "size": 1,
+                                                        "visualization": "table",
+                                                        "showExportToExcel": true,
+                                                        "exportToExcelOptions": "all",
+                                                        "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass.",
+                                                        "resourceType": "microsoft.resourcegraph/resources",
+                                                        "crossComponentResources": [
+                                                          "{SubscriptionSelection}"
+                                                        ],
+                                                        "gridSettings": {
+                                                          "formatters": [
+                                                            {
+                                                              "columnMatch": "Restrictions",
+                                                              "formatter": 18,
+                                                              "formatOptions": {
+                                                                "thresholdsOptions": "colors",
+                                                                "thresholdsGrid": [
+                                                                  {
+                                                                    "operator": "==",
+                                                                    "thresholdValue": "Restricted",
+                                                                    "representation": "red",
+                                                                    "text": "{0}{1}"
+                                                                  },
+                                                                  {
+                                                                    "operator": "==",
+                                                                    "thresholdValue": "Not restricted",
+                                                                    "representation": "green",
+                                                                    "text": "{0}{1}"
+                                                                  },
+                                                                  {
+                                                                    "operator": "==",
+                                                                    "thresholdValue": "Unknown",
+                                                                    "representation": "orange",
+                                                                    "text": "{0}{1}"
+                                                                  },
+                                                                  {
+                                                                    "operator": "Default",
+                                                                    "representation": "orange",
+                                                                    "text": "Unknown"
+                                                                  }
+                                                                ]
+                                                              }
+                                                            }
+                                                          ],
+                                                          "labelSettings": [
+                                                            {
+                                                              "columnId": "AvailabilityZone",
+                                                              "label": "Availability zone"
+                                                            },
+                                                            {
+                                                              "columnId": "Restrictions",
+                                                              "label": "Access restriction"
+                                                            },
+                                                            {
+                                                              "columnId": "AdvertisedBySku",
+                                                              "label": "Advertised by SKU"
+                                                            },
+                                                            {
+                                                              "columnId": "ReasonCodes",
+                                                              "label": "Restriction reason codes"
+                                                            },
+                                                            {
+                                                              "columnId": "NextStep",
+                                                              "label": "Next step"
+                                                            },
+                                                            {
+                                                              "columnId": "EvaluatedAt",
+                                                              "label": "Checked at"
+                                                            }
+                                                          ]
+                                                        }
+                                                      }
+                                                    }
+                                                  ]
+                                                }
+                                              },
+                                              {
+                                                "type": 3,
+                                                "name": "quota",
+                                                "content": {
+                                                  "version": "KqlItem/1.0",
+                                                  "title": "Regional quota headroom for additional instances",
+                                                  "queryType": 1,
+                                                  "query": "resourcecontainers\n| take 1\n| summarize Seed=count()\n| project Sku=parse_json(tostring(dynamic({SkuRecord:json}))),\n    CheckedSubscription=\"{Subscription:escapejson}\", CheckedRegion=tolower(\"{Region:escapejson}\"),\n    CheckedSku=\"{Sku:escapejson}\", CheckedZone='Regional'\n| extend RecordMatches=tostring(Sku.name) =~ CheckedSku\n    and tostring(Sku.resourceType) =~ 'virtualMachines'\n    and tostring(Sku.family) =~ \"{Family:escapejson}\" and isnotempty(\"{Family:escapejson}\")\n    and isnotempty(CheckedSubscription) and isnotempty(CheckedRegion) and isnotempty(CheckedSku),\n    Regional=CheckedZone =~ 'Regional',\n    RegionAdvertised=coalesce(array_index_of(parse_json(tolower(tostring(Sku.locations))), CheckedRegion) >= 0, false)\n| extend Caps=iff(array_length(Sku.capabilities) > 0, Sku.capabilities, dynamic([{}]))\n| mv-expand C=Caps limit 2000\n| summarize CoreEntries=countif(tostring(C.name) =~ 'vCPUs'),\n    Cores=max(iff(tostring(C.name) =~ 'vCPUs', tolong(C.value), tolong('')))\n    by Family=tolower(tostring(Sku.family)), CheckedSubscription, CheckedRegion, CheckedSku, RecordMatches\n| extend Count=tolong(\"{Count:escapejson}\"), Priority=\"{Priority:escapejson}\"\n| extend Demand=Cores * Count,\n    Metrics=iff(Priority == 'spot', pack_array('lowprioritycores'), pack_array('cores', Family))\n| mv-expand Metric=Metrics\n| extend Metric=tostring(Metric)\n| join kind=leftouter (\n    QuotaResources\n    | where type =~ 'microsoft.compute/locations/usages'\n    | where subscriptionId =~ \"{Subscription:escapejson}\" and location =~ \"{Region:escapejson}\"\n    | mv-expand Q=properties.value limit 2000\n    | project Metric=tolower(tostring(Q.name.value)), QuotaLimit=tolong(Q['limit']), Usage=tolong(Q.currentValue)\n    | summarize Records=count(), QuotaLimit=max(QuotaLimit), Usage=max(Usage) by Metric\n) on Metric\n| extend Remaining=QuotaLimit - Usage,\n    Known=coalesce(RecordMatches and CoreEntries == 1 and Cores > 0 and Count > 0 and Count <= 2147483647\n        and isnotempty(Family) and Records == 1 and isnotnull(QuotaLimit) and isnotnull(Usage)\n        and QuotaLimit >= 0 and Usage >= 0, false)\n| extend Status=case(not(Known), 'Unknown - missing/ambiguous quota or SKU metadata',\n        Remaining < Demand, 'Insufficient quota', 'Sufficient - quota only'),\n    QuotaAvailability=case(not(Known), 'Unknown', Remaining >= Demand, 'Sufficient',\n        Remaining > 0, 'Partial', 'None available'),\n    Shortfall=iff(Known, max_of(Demand - Remaining, tolong(0)), tolong('')),\n    RequestedCores=iff(CoreEntries == 1 and Cores > 0 and Count > 0, Demand, tolong('')),\n    Evidence='Indexed Azure Resource Graph quota; may lag live usage. Regional quota, not per-zone capacity.',\n    EvaluatedAt=now()\n| project QuotaAvailability, CheckedSubscription, CheckedRegion, CheckedSku, Priority, Metric, Count, Cores,\n    RequestedCores, QuotaLimit, Usage, Remaining, Shortfall, Status, Evidence, EvaluatedAt",
+                                                  "size": 1,
+                                                  "visualization": "table",
+                                                  "showExportToExcel": true,
+                                                  "exportToExcelOptions": "all",
+                                                  "noDataMessage": "Unknown: no evidence returned. Check selection, permissions and query errors. An empty result is not a pass.",
+                                                  "resourceType": "microsoft.resourcegraph/resources",
+                                                  "crossComponentResources": [
+                                                    "{SubscriptionSelection}"
+                                                  ],
+                                                  "gridSettings": {
+                                                    "formatters": [
+                                                      {
+                                                        "columnMatch": "QuotaAvailability",
+                                                        "formatter": 18,
+                                                        "formatOptions": {
+                                                          "thresholdsOptions": "colors",
+                                                          "thresholdsGrid": [
+                                                            {
+                                                              "operator": "==",
+                                                              "thresholdValue": "Sufficient",
+                                                              "representation": "green",
+                                                              "text": "{0}{1}"
+                                                            },
+                                                            {
+                                                              "operator": "==",
+                                                              "thresholdValue": "Partial",
+                                                              "representation": "yellow",
+                                                              "text": "{0}{1}"
+                                                            },
+                                                            {
+                                                              "operator": "==",
+                                                              "thresholdValue": "None available",
+                                                              "representation": "red",
+                                                              "text": "{0}{1}"
+                                                            },
+                                                            {
+                                                              "operator": "==",
+                                                              "thresholdValue": "Unknown",
+                                                              "representation": "gray",
+                                                              "text": "{0}{1}"
+                                                            },
+                                                            {
+                                                              "operator": "Default",
+                                                              "representation": "gray",
+                                                              "text": "Unknown"
+                                                            }
+                                                          ]
+                                                        }
+                                                      }
+                                                    ],
+                                                    "labelSettings": [
+                                                      {
+                                                        "columnId": "QuotaAvailability",
+                                                        "label": "Quota check"
+                                                      },
+                                                      {
+                                                        "columnId": "Metric",
+                                                        "label": "Quota metric"
+                                                      },
+                                                      {
+                                                        "columnId": "Count",
+                                                        "label": "Additional VMs"
+                                                      },
+                                                      {
+                                                        "columnId": "Cores",
+                                                        "label": "vCPUs per VM"
+                                                      },
+                                                      {
+                                                        "columnId": "RequestedCores",
+                                                        "label": "Requested vCPUs"
+                                                      },
+                                                      {
+                                                        "columnId": "QuotaLimit",
+                                                        "label": "vCPU limit"
+                                                      },
+                                                      {
+                                                        "columnId": "Usage",
+                                                        "label": "Current vCPU usage"
+                                                      },
+                                                      {
+                                                        "columnId": "Remaining",
+                                                        "label": "Remaining vCPUs"
+                                                      },
+                                                      {
+                                                        "columnId": "Shortfall",
+                                                        "label": "vCPU shortfall"
+                                                      },
+                                                      {
+                                                        "columnId": "EvaluatedAt",
+                                                        "label": "Checked at"
+                                                      }
+                                                    ]
+                                                  }
+                                                }
+                                              }
+                                            ]
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "type": 1,
+            "name": "spot-help",
+            "content": {
+              "json": "## Placement likelihood: explicit Spot check\n\nChoose the subscription, region, VM family/SKU, instance count and **Spot scope** above, then select **Check Spot placement**. No scripts or JSON paste are needed. The button captures that configuration; changing dropdowns does not submit a new score request.\n\n**Spot is a backup signal only, not regular-VM capacity or protection from eviction.** The quota-type dropdown controls the separate quota check; this action always calls Spot. No regular-placement calls, automatic fallback, polling or application-level retries are configured.\n\n**Refresh warning:** refreshing or reopening active results may repeat the captured POST. Use **Clear placement result** to disarm future refreshes; this does not cancel an in-flight call. Clear before saving/sharing the workbook. There is no shared cache or enforced cooldown. Microsoft recommends reusing identical Spot results for 15-30 minutes; this is caching guidance, not a documented one-call-per-30-minutes limit. Avoid repeatedly checking the same configuration. \n\n**Spot placement API throttling**\n\nSpot placement checks are subject to service rate limits and may fail with **HTTP 429 (Too Many Requests)**. If throttled, select **Clear placement result** to prevent refreshes from resubmitting the request. **Wait at least one hour before submitting another Spot placement check, or longer if the service specifies a longer `Retry-After` interval.** Avoid repeated retries or refreshing active results.\n\nThe one-hour wait is conservative guidance for this workbook, not a published Microsoft throttle limit or a guarantee that throttling will have cleared.\n\nZonal count is evaluated independently in each returned zone. Scores are point-in-time likelihoods, never reserved capacity. Missing/stale data, empty results and API errors are **Unknown**, not deployment approval. The caller needs Compute Recommendations Role."
+            }
+          },
+          {
+            "type": 12,
+            "name": "spot-not-requested",
+            "conditionalVisibility": {
+              "parameterName": "SpotRequest",
+              "comparison": "isEqualTo",
+              "value": ""
+            },
+            "content": {
+              "version": "NotebookGroup/1.0",
+              "groupType": "editable",
+              "items": [
+                {
+                  "type": 1,
+                  "name": "spot-not-requested-message",
+                  "content": {
+                    "json": "**Not requested.** Select **Check Spot placement** above to submit one selected configuration."
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "type": 12,
+            "name": "spot-requested",
+            "conditionalVisibility": {
+              "parameterName": "SpotRequest",
+              "comparison": "isNotEqualTo",
+              "value": ""
+            },
+            "content": {
+              "version": "NotebookGroup/1.0",
+              "groupType": "editable",
+              "items": [
+                {
+                  "type": 1,
+                  "name": "spot-captured-scope",
+                  "content": {
+                    "json": "### Captured Spot request\n\n**Subscription:** {SpotRequest:$.subscriptionId} | **Region:** {SpotRequest:$.region} | **SKU:** {SpotRequest:$.sku} | **Instances:** {SpotRequest:$.count} | **Scope:** {SpotRequest:$.scope}\n\nThese are the last explicitly requested values, not necessarily the current dropdown values. Refreshing active results can repeat this request."
+                  }
+                },
+                {
+                  "type": 11,
+                  "name": "spot-clear",
+                  "content": {
+                    "version": "LinkItem/1.0",
+                    "style": "paragraph",
+                    "links": [
+                      {
+                        "id": "e42d1bfb-f43a-5ad7-b190-a98a57d107c3",
+                        "cellValue": "SpotRequest",
+                        "linkTarget": "parameter",
+                        "linkLabel": "Clear placement result",
+                        "subTarget": "",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "type": 3,
+                  "name": "spot-placement-result",
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "title": "Spot placement likelihood - backup signal only",
+                    "queryType": 12,
+                    "query": "{\"version\": \"ARMEndpoint/1.0\", \"method\": \"POST\", \"path\": \"/subscriptions/{SpotRequest:$.subscriptionId}/providers/Microsoft.Compute/locations/{SpotRequest:$.region}/placementScores/spot/generate?api-version=2025-06-05\", \"data\": \"{\\\"desiredLocations\\\":[\\\"{SpotRequest:$.region}\\\"],\\\"desiredSizes\\\":[{\\\"sku\\\":\\\"{SpotRequest:$.sku}\\\"}],\\\"desiredCount\\\":{SpotRequest:$.count},\\\"availabilityZones\\\":{SpotRequest:$.zonal}}\", \"headers\": [], \"urlParams\": [], \"batchDisabled\": true, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.placementScores[?(@.region=='{SpotRequest:$.region}' && @.sku=='{SpotRequest:$.sku}' && (('{SpotRequest:$.scope}'=='zonal' && @.availabilityZone) || ('{SpotRequest:$.scope}'=='regional' && !@.availabilityZone)))]\", \"columns\": [{\"columnid\": \"Region\", \"path\": \"$.region\"}, {\"columnid\": \"Sku\", \"path\": \"$.sku\"}, {\"columnid\": \"LogicalZone\", \"path\": \"$.availabilityZone\"}, {\"columnid\": \"SpotScore\", \"path\": \"$.score\"}, {\"columnid\": \"SpotQuotaHint\", \"path\": \"$.isQuotaAvailable\"}]}}]}",
+                    "size": 1,
+                    "visualization": "table",
+                    "showExportToExcel": true,
+                    "exportToExcelOptions": "all",
+                    "noDataMessage": "Unknown: the API returned no matching scores for the captured SKU, region and regional/zonal scope. This is not a Low score or evidence of available capacity. Inspect API/query errors.",
+                    "gridSettings": {
+                      "formatters": [
+                        {
+                          "columnMatch": "SpotScore",
+                          "formatter": 18,
+                          "formatOptions": {
+                            "thresholdsOptions": "colors",
+                            "thresholdsGrid": [
+                              {
+                                "operator": "==",
+                                "thresholdValue": "High",
+                                "representation": "green",
+                                "text": "{0}{1}"
+                              },
+                              {
+                                "operator": "==",
+                                "thresholdValue": "Medium",
+                                "representation": "orange",
+                                "text": "{0}{1}"
+                              },
+                              {
+                                "operator": "==",
+                                "thresholdValue": "Low",
+                                "representation": "red",
+                                "text": "{0}{1}"
+                              },
+                              {
+                                "operator": "==",
+                                "thresholdValue": "InsufficientQuota",
+                                "representation": "red",
+                                "text": "Insufficient quota"
+                              },
+                              {
+                                "operator": "==",
+                                "thresholdValue": "RestrictedSkuNotAvailable",
+                                "representation": "red",
+                                "text": "SKU restricted"
+                              },
+                              {
+                                "operator": "==",
+                                "thresholdValue": "DataNotFoundOrStale",
+                                "representation": "orange",
+                                "text": "Unknown - missing/stale data"
+                              },
+                              {
+                                "operator": "Default",
+                                "representation": "orange",
+                                "text": "Unknown / {0}{1}"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "labelSettings": [
+                        {
+                          "columnId": "LogicalZone",
+                          "label": "Logical AZ (blank = nonzonal)"
+                        },
+                        {
+                          "columnId": "SpotScore",
+                          "label": "Spot allocation likelihood / API status"
+                        },
+                        {
+                          "columnId": "SpotQuotaHint",
+                          "label": "Spot API quota hint (not the quota check)"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": 1,
+      "name": "references",
+      "content": {
+        "json": "## Sources, permissions and limits\n\n- [Subscription location / zone mappings](https://learn.microsoft.com/en-us/rest/api/resources/subscriptions/list-locations?view=rest-resources-2022-12-01)\n- [Compute SKU access](https://learn.microsoft.com/en-us/rest/api/compute/resource-skus/list) - subscription Reader or equivalent read permissions.\n- [VM quota](https://learn.microsoft.com/en-us/azure/virtual-machines/quotas) - indexed `QuotaResources` may lag or be missing; validate material decisions with Azure Quotas.\n- [Regular placement scoring](https://learn.microsoft.com/en-us/azure/virtual-machines/compute-placement-score) - approved subscription access and recommendation permissions; API version `2026-10-05-preview`. Current guidance describes production support but restricted access.\n- [Spot placement scoring](https://learn.microsoft.com/en-us/azure/virtual-machine-scale-sets/spot-placement-score) - Compute Recommendations Role; API version `2025-06-05`.\n\nScores are point-in-time recommendations, never reserved capacity. Microsoft recommends caching identical Spot configurations for 15-30 minutes; this workbook does not enforce a persistent cache or shared cooldown. A documented numeric regular-placement throttle has not been established here, and this workbook does not call regular scoring."
+      }
+    }
+  ]
+}
